@@ -1,0 +1,37 @@
+[tools]
+node = "24.22.3"
+rust = { version = "1.93.1", profile = "default" }
+java = "temurin-21.0.6+7.0.LTS"
+
+[tasks.setup]
+description = "Установить зависимости и сгенерировать API"
+run = ["npm ci", "npm run generate"]
+
+[tasks.generate]
+description = "Сгенерировать OpenAPI, Rust/Axum и TypeScript SDK"
+run = "npm run generate"
+
+[tasks.check]
+description = "Проверить контракт, типы и форматирование"
+run = [
+  "npm run generate",
+  "cargo fmt --package okoshko_backend --check",
+  "cargo clippy --package okoshko_backend --all-targets -- -D warnings",
+  "npm run check --workspace frontend",
+]
+
+[tasks.build]
+description = "Собрать сервер и фронтенд"
+run = ["npm run generate", "cargo build --package okoshko_backend --locked", "npm run build --workspace frontend"]
+
+[tasks.dev]
+description = "Запустить сервер и Vite параллельно"
+depends = ["dev:backend", "dev:frontend"]
+
+[tasks."dev:backend"]
+description = "Запустить Axum на 127.0.0.1:3000"
+run = "cargo run --package okoshko_backend --locked"
+
+[tasks."dev:frontend"]
+description = "Запустить Vite на 127.0.0.1:5173"
+run = "npm run dev --workspace frontend"
