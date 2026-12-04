@@ -2,6 +2,12 @@
 node = "24.22.3"
 rust = { version = "1.93.1", profile = "default" }
 java = "temurin-21.0.6+7.0.LTS"
+hk = "2.15.0"
+pitchfork = "2.37.0"
+jactionlint = "2.7.0"
+
+[settings]
+experimental = true
 
 [tasks.setup]
 description = "Установить зависимости и сгенерировать API"
@@ -12,12 +18,13 @@ description = "Сгенерировать OpenAPI, Rust/Axum и TypeScript SDK"
 run = "npm run generate"
 
 [tasks.check]
-description = "Проверить контракт, типы и форматирование"
+description = "Проверить API, Rust, фронтенд и GitHub Actions"
 run = [
   "npm run generate",
   "cargo fmt --package okoshko_backend --check",
   "cargo clippy --package okoshko_backend --all-targets -- -D warnings",
   "npm run check --workspace frontend",
+  "jactionlint .github/workflows/check.yml",
 ]
 
 [tasks.build]
@@ -25,8 +32,8 @@ description = "Собрать сервер и фронтенд"
 run = ["npm run generate", "cargo build --package okoshko_backend --locked", "npm run build --workspace frontend"]
 
 [tasks.dev]
-description = "Запустить сервер и Vite параллельно"
-depends = ["dev:backend", "dev:frontend"]
+description = "Запустить Axum и Vite в фоне"
+run = "mise daemons start"
 
 [tasks."dev:backend"]
 description = "Запустить Axum на 127.0.0.1:3000"
@@ -35,3 +42,11 @@ run = "cargo run --package okoshko_backend --locked"
 [tasks."dev:frontend"]
 description = "Запустить Vite на 127.0.0.1:5173"
 run = "npm run dev --workspace frontend"
+
+[daemons.backend]
+task = "dev:backend"
+ready_port = 3000
+
+[daemons.frontend]
+task = "dev:frontend"
+ready_port = 5173
