@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint --ignore-pattern src/api/generated",
     "preview": "vite preview",
-    "check": "tsc -b && npm run lint"
+    "check": "tsc -b && npm run lint && oxfmt --check src vite.config.ts"
   },
   "dependencies": {
     "class-variance-authority": "0.7.1",

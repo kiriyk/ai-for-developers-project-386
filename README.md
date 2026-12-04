@@ -166,8 +166,9 @@ OpenAPI, серверная библиотека и SDK обновляются �
 ## Окружение разработки
 
 Для локальной разработки и CI используем mise.
-Версии Node.js, Rust и Java зафиксированы в `mise.toml`.
-Генерация API, проверки, сборка и запуск оформлены как задачи mise.
+Версии Node.js, Rust, Java, hk, pitchfork и jactionlint зафиксированы в `mise.toml`.
+Генерация API, проверки и сборка оформлены как задачи mise.
+Axum и Vite работают в фоне как daemons mise под управлением pitchfork.
 Зависимостями фронтенда управляет npm, бэкенда — Cargo.
 
 ## Запуск
@@ -178,16 +179,28 @@ OpenAPI, серверная библиотека и SDK обновляются �
 mise trust
 mise install
 mise run setup
+mise exec -- hk install --mise
 mise run dev
 ```
+
+Хук `pre-commit` и workflow `Checks` выполняют `mise run check`.
+Хук `commit-msg` проверяет формат сообщений по правилам из [AGENTS.md](AGENTS.md).
 
 Фронтенд: http://127.0.0.1:5173.
 Проверка API: http://127.0.0.1:3000/api/health — ответ `{"status":"ok"}`.
 Vite проксирует запросы `/api` на Axum.
 
 ```bash
+mise daemons status  # Состояние Axum и Vite
+mise daemons stop    # Остановить оба сервиса
+```
+
+Для отдельного сервиса укажите `backend` или `frontend`, например
+`mise daemons start backend`.
+
+```bash
 mise run generate  # TypeSpec → OpenAPI → серверная библиотека и SDK
-mise run check     # Генерация, форматирование, Clippy и проверка фронтенда
+mise run check     # API, rustfmt, Clippy, TypeScript, Oxlint, Oxfmt и GitHub Actions
 mise run build     # Сборка сервера и фронтенда
 ```
 
@@ -196,7 +209,8 @@ mise run build     # Сборка сервера и фронтенда
 - `api/` — TypeSpec-контракт и сгенерированная OpenAPI-спецификация.
 - `backend/` — запускаемый Axum-сервер.
 - `frontend/` — React, Vite, Tailwind CSS и настройки shadcn/ui.
-- `mise.toml` — версии инструментов и общие команды.
+- `mise.toml` — версии инструментов, общие команды и daemons разработки.
+- `hk.pkl` — конфигурация Git-хуков.
 
 Серверная библиотека в `backend/generated/` и SDK в
 `frontend/src/api/generated/` создаются командой `mise run generate`
