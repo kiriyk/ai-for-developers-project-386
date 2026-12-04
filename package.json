@@ -1,0 +1,17 @@
+{
+  "name": "okoshko",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["frontend"],
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "generate": "tsp compile api && openapi-generator-cli validate -i api/openapi.yaml && openapi-generator-cli generate -i api/openapi.yaml -g rust-axum -o backend/generated --additional-properties=packageName=okoshko_api && openapi-generator-cli generate -i api/openapi.yaml -g typescript-fetch -o frontend/src/api/generated"
+  },
+  "devDependencies": {
+    "@openapitools/openapi-generator-cli": "2.44.0",
+    "@typespec/compiler": "1.18.0",
+    "@typespec/http": "1.18.0",
+    "@typespec/openapi3": "1.18.0"
+  }
+}
