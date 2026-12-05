@@ -3,11 +3,15 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["frontend"],
-  "engines": { "node": ">=24 <25" },
+  "workspaces": [
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "lint:commit": "commitlint --edit",
-    "generate": "tsp compile api && openapi-generator-cli validate -i api/openapi.yaml && openapi-generator-cli generate -i api/openapi.yaml -g rust-axum -o backend/generated --additional-properties=packageName=okoshko_api && openapi-generator-cli generate -i api/openapi.yaml -g typescript-fetch -o frontend/src/api/generated"
+    "generate": "tsp compile api && openapi-generator-cli validate -i api/openapi.yaml && openapi-generator-cli generate -i api/openapi.yaml -g rust-axum -o backend/generated --additional-properties=packageName=okoshko_api,disableValidator=true && openapi-generator-cli generate -i api/openapi.yaml -g typescript-fetch -o frontend/src/api/generated"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
@@ -15,6 +19,7 @@
     "@openapitools/openapi-generator-cli": "2.44.0",
     "@typespec/compiler": "1.18.0",
     "@typespec/http": "1.18.0",
+    "@typespec/json-schema": "1.18.0",
     "@typespec/openapi3": "1.18.0",
     "oxfmt": "0.81.0"
   }

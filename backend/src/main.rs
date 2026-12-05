@@ -1,44 +1,24 @@
-use async_trait::async_trait;
-use axum_extra::extract::CookieJar;
-use headers::Host;
-use http::Method;
-use okoshko_api::{
-    apis::{
-        ErrorHandler,
-        health::{CheckHealthResponse, Health},
-    },
-    models, server,
-};
+use std::{env, fs, path::PathBuf};
 
-#[derive(Clone, Copy)]
-struct Api;
-
-impl AsRef<Api> for Api {
-    fn as_ref(&self) -> &Api {
-        self
-    }
-}
-
-impl ErrorHandler for Api {}
-
-#[async_trait]
-impl Health for Api {
-    async fn check_health(
-        &self,
-        _method: &Method,
-        _host: &Host,
-        _cookies: &CookieJar,
-    ) -> Result<CheckHealthResponse, ()> {
-        Ok(CheckHealthResponse::Status200_TheRequestHasSucceeded(
-            models::Health::new("ok".to_owned()),
-        ))
-    }
-}
+use okoshko_backend::app;
 
 #[tokio::main]
-async fn main() -> std::io::Result<()> {
-    let app = server::new(Api);
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let password = env::var("OKOSHKO_OWNER_PASSWORD")
+        .map_err(|_| "Set OKOSHKO_OWNER_PASSWORD before starting the server")?;
+    let database = env::var_os("OKOSHKO_DATABASE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("data/okoshko.sqlite3"));
+    if let Some(directory) = database
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        fs::create_dir_all(directory)?;
+    }
+
+    let app = app(&database, password)?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
     println!("Окошко API: http://{}", listener.local_addr()?);
-    axum::serve(listener, app).await
+    axum::serve(listener, app).await?;
+    Ok(())
 }

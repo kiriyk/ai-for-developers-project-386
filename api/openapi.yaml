@@ -4,6 +4,8 @@ info:
   version: 0.0.0
 tags:
   - name: Health
+  - name: Booking
+  - name: Manage
 paths:
   /api/health:
     get:
@@ -18,8 +20,150 @@ paths:
                 $ref: '#/components/schemas/Health'
       tags:
         - Health
+  /api/{slug}:
+    get:
+      operationId: getBookingPage
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+        '404':
+          description: The server cannot find the requested resource.
+      tags:
+        - Booking
+  /api/{slug}/manage/meeting-types:
+    get:
+      operationId: Manage_listMeetingTypes
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingTypeList'
+        '401':
+          description: Access is unauthorized.
+        '404':
+          description: The server cannot find the requested resource.
+      tags:
+        - Manage
+      security:
+        - ApiKeyAuth: []
+    post:
+      operationId: Manage_createMeetingType
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeetingType'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+        '401':
+          description: Access is unauthorized.
+        '404':
+          description: The server cannot find the requested resource.
+        '415':
+          description: Client error
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+      tags:
+        - Manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMeetingType'
+      security:
+        - ApiKeyAuth: []
+  /api/{slug}/manage/session:
+    post:
+      operationId: Manage_signIn
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+        '401':
+          description: Access is unauthorized.
+        '404':
+          description: The server cannot find the requested resource.
+        '415':
+          description: Client error
+        '422':
+          description: Client error
+      tags:
+        - Manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OwnerLogin'
+      security:
+        - {}
 components:
   schemas:
+    BookingPage:
+      type: object
+      required:
+        - owner
+        - meetingTypes
+      properties:
+        owner:
+          $ref: '#/components/schemas/OwnerProfile'
+        meetingTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MeetingType'
+    FieldError:
+      type: object
+      required:
+        - field
+        - code
+      properties:
+        field:
+          type: string
+        code:
+          type: string
     Health:
       type: object
       required:
@@ -29,6 +173,86 @@ components:
           type: string
           enum:
             - ok
+    MeetingType:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+      allOf:
+        - $ref: '#/components/schemas/NewMeetingType'
+    MeetingTypeList:
+      type: object
+      required:
+        - meetingTypes
+        - availableDurations
+      properties:
+        meetingTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MeetingType'
+        availableDurations:
+          type: array
+          items:
+            type: integer
+            format: int32
+    NewMeetingType:
+      type: object
+      required:
+        - title
+        - durationMinutes
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Пробелы по краям удаляются перед проверкой длины.
+        description:
+          type: string
+          maxLength: 1000
+          description: Пробелы по краям удаляются перед проверкой длины. Пустое описание опускается.
+        durationMinutes:
+          type: integer
+          format: int32
+          minimum: 15
+          maximum: 720
+          multipleOf: 15
+          description: 'При создании выберите значение из availableDurations. Начальный список: 15, 30, 45 и 60 минут.'
+    OwnerLogin:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          format: password
+    OwnerProfile:
+      type: object
+      required:
+        - displayName
+        - initials
+      properties:
+        displayName:
+          type: string
+        initials:
+          type: string
+        bio:
+          type: string
+    ValidationFailure:
+      type: object
+      required:
+        - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: cookie
+      name: okoshko_owner
 servers:
   - url: http://localhost:3000
     description: Локальная разработка
