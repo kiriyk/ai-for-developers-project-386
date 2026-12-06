@@ -17,7 +17,7 @@ const weekLength = 7
 
 export type CalendarSelection = {
   date: string | null
-  week: number
+  week: number | null
 }
 
 type Props = {
@@ -49,7 +49,10 @@ export function BookingCalendar({
     const controller = new AbortController()
     async function load() {
       try {
-        const days = await booking.getSlots({ meetingTypeId }, { signal: controller.signal })
+        const days = await booking.getSlots(
+          { meetingTypeId },
+          { cache: 'no-store', signal: controller.signal },
+        )
         if (!controller.signal.aborted) {
           setResult(days.length === 2 * weekLength ? days : 'error')
         }
@@ -63,10 +66,11 @@ export function BookingCalendar({
   }, [meetingTypeId])
 
   const days = Array.isArray(result) ? result : []
-  const { date: selectedDate, week: activeWeek } = selection
+  const { date: selectedDate } = selection
   const selectedIndex = days.findIndex(({ date }) => date === selectedDate)
   const selectedDay = days[selectedIndex]
   const selectedWeek = Math.floor(selectedIndex / weekLength)
+  const activeWeek = selection.week ?? Math.max(0, selectedWeek)
   const weeks = [days.slice(0, weekLength), days.slice(weekLength)]
   const activeDays = weeks[activeWeek]
   const nextAvailable =
@@ -92,7 +96,7 @@ export function BookingCalendar({
       <section aria-labelledby="calendar-title">
         <div className="calendar-heading">
           <h2 id="calendar-title" tabIndex={-1} ref={heading}>
-            Выберите дату
+            Выберите дату и время
           </h2>
           {days.length > 0 && (
             <span className="calendar-month">

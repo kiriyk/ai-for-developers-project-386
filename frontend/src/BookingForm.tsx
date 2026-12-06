@@ -73,18 +73,23 @@ export function BookingForm({
       })
       onBooked()
     } catch (error) {
-      if (hasStatus(error, 409)) {
-        onUnavailable('taken')
-      } else if (hasStatus(error, 422)) {
-        try {
-          const errors = await readFieldErrors(error.response)
-          if (errors.startsAt === 'out_of_range') onUnavailable('stale')
-          else setFieldErrors(errors)
-        } catch {
-          setFormError('Не удалось прочитать ошибки полей.')
-        }
-      } else {
+      if (!hasStatus(error, 409) && !hasStatus(error, 422)) {
         setFormError('Не удалось сохранить запись.')
+        return
+      }
+
+      try {
+        const errors = await readFieldErrors(error.response)
+        if (error.response.status === 409) {
+          if (errors.startsAt === 'slot_taken') onUnavailable('taken')
+          else setFormError('Не удалось сохранить запись.')
+        } else if (errors.startsAt === 'out_of_range') {
+          onUnavailable('stale')
+        } else {
+          setFieldErrors(errors)
+        }
+      } catch {
+        setFormError('Не удалось прочитать ошибки полей.')
       }
     } finally {
       onPendingChange(false)
