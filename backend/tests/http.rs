@@ -1,4 +1,5 @@
 use std::{
+    fs,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -20,6 +21,65 @@ const TYPES: &str = "/api/kiriyk/manage/meeting-types";
 const DURATIONS: &str = "/api/kiriyk/manage/available-durations";
 const PUBLIC: &str = "/api/kiriyk";
 const TEST_PASSWORD: &str = "local-http-test-password";
+
+#[tokio::test]
+async fn axum_serves_the_frontend_and_preserves_api_responses() {
+    let directory = tempfile::tempdir().unwrap();
+    let frontend = directory.path().join("dist");
+    fs::create_dir_all(frontend.join("assets")).unwrap();
+    fs::create_dir_all(frontend.join("brand")).unwrap();
+    let html = "<!doctype html><div id=\"root\"></div>";
+    fs::write(frontend.join("index.html"), html).unwrap();
+    fs::write(frontend.join("assets/app.css"), "body {}").unwrap();
+    fs::write(frontend.join("brand/favicon.png"), b"favicon").unwrap();
+
+    let app = okoshko_backend::app(
+        &directory.path().join("test.sqlite3"),
+        TEST_PASSWORD.to_owned(),
+    )
+    .unwrap();
+    let app = okoshko_backend::with_frontend(app, &frontend).unwrap();
+
+    for path in ["/", "/kiriyk", "/kiriyk/manage", "/kiriyk/manage/"] {
+        let response = request(&app, "GET", path, "", "").await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert!(
+            response.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert_eq!(to_bytes(response.into_body(), 1024).await.unwrap(), html);
+    }
+    for (path, content_type) in [
+        ("/assets/app.css", "text/css"),
+        ("/brand/favicon.png", "image/png"),
+    ] {
+        let response = request(&app, "GET", path, "", "").await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], content_type);
+    }
+    for path in [
+        "/api",
+        "/api/manage",
+        "/api/missing/route",
+        "/assets/missing.js",
+    ] {
+        assert_eq!(
+            request(&app, "GET", path, "", "").await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        read_json(request(&app, "GET", "/api/health", "", "").await).await,
+        json!({"status":"ok"})
+    );
+    assert_eq!(
+        request(&app, "POST", TYPES, "", "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
 
 async fn request(app: &Router, method: &str, path: &str, cookie: &str, body: &str) -> Response {
     app.clone()
