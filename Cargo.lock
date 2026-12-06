@@ -1060,6 +1060,7 @@ dependencies = [
  "tokio",
  "tower",
  "uuid",
+ "validator",
 ]
 
 [[package]]

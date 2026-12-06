@@ -78,7 +78,7 @@ export function MeetingTypeForm({
   const message = formError || (fieldErrors.body && 'Проверьте введённые данные.')
 
   return (
-    <form className="manage-form" noValidate onSubmit={submit}>
+    <form className="meeting-form" noValidate onSubmit={submit}>
       <h2>Новый тип встречи</h2>
       <label>
         Название

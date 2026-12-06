@@ -1,6 +1,8 @@
+mod booking;
 mod meeting_type;
 mod slots;
 mod store;
+mod validation;
 
 use std::{path::Path, sync::Arc, time::SystemTime};
 
@@ -16,26 +18,30 @@ use axum_extra::extract::{
     CookieJar,
     cookie::{Cookie, SameSite},
 };
-use chrono::SecondsFormat;
+use chrono::{DateTime, Utc};
+use chrono_tz::Europe::Moscow;
 use headers::Host;
 use http::{HeaderValue, Method, StatusCode, header};
 use okoshko_api::{
     apis::{
         CookieAuthentication, ErrorHandler,
-        booking::{Booking, GetBookingPageResponse, GetSlotsResponse},
+        booking::{Booking, CreateBookingResponse, GetBookingPageResponse, GetSlotsResponse},
         health::{CheckHealthResponse, Health},
         manage::{
-            Manage, ManageCreateMeetingTypeResponse, ManageListMeetingTypesResponse,
-            ManageSignInResponse, ManageUpdateAvailableDurationsResponse,
+            Manage, ManageCreateMeetingTypeResponse, ManageListBookingsResponse,
+            ManageListMeetingTypesResponse, ManageSignInResponse,
+            ManageUpdateAvailableDurationsResponse,
         },
     },
     models, server,
 };
 use serde_json::Value;
-use store::{AppError, Store};
+use slots::Interval;
+use store::{AppError, BookingResult, Store};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
+const BOOKINGS_ROUTE: &str = "/api/bookings";
 const SESSION_COOKIE: &str = "okoshko_owner";
 const MEETING_TYPES_ROUTE: &str = "/api/{slug}/manage/meeting-types";
 const AVAILABLE_DURATIONS_ROUTE: &str = "/api/{slug}/manage/available-durations";
@@ -130,22 +136,77 @@ impl Booking<AppError> for Api {
         use GetSlotsResponse::*;
         let now = (self.clock)();
         let id = params.meeting_type_id.clone();
-        let Some(duration) = self
+        let availability = self
             .store
-            .run(move |connection| store::meeting_type_duration(connection, &id))
-            .await?
-        else {
+            .run(move |connection| {
+                let Some(schedule) = store::meeting_schedule(connection, &id)? else {
+                    return Ok(None);
+                };
+                let occupied = store::occupied_intervals(
+                    connection,
+                    &schedule.owner_slug,
+                    Interval {
+                        start: DateTime::<Utc>::from(now).timestamp(),
+                        end: i64::MAX,
+                    },
+                )?;
+                Ok(Some((schedule.duration_minutes, occupied)))
+            })
+            .await?;
+        let Some((duration, occupied)) = availability else {
             return Ok(Status404_TheServerCannotFindTheRequestedResource);
         };
         let days = slots::booking_dates(now)
             .map(|date| {
                 let starts = slots::starts_on(date, duration)
-                    .map(|start| start.to_rfc3339_opts(SecondsFormat::Secs, false))
+                    .filter(|start| {
+                        let candidate = Interval::new(*start, duration);
+                        !occupied.iter().any(|interval| candidate.overlaps(interval))
+                    })
+                    .map(slots::format_start)
                     .collect();
                 models::SlotDay::new(date.to_string(), starts)
             })
             .collect();
         Ok(Status200_TheRequestHasSucceeded(days))
+    }
+
+    async fn create_booking(
+        &self,
+        _method: &Method,
+        _host: &Host,
+        _cookies: &CookieJar,
+        body: &models::NewBooking,
+    ) -> Result<CreateBookingResponse, AppError> {
+        use CreateBookingResponse::*;
+        let now = (self.clock)();
+        let Ok(start) = DateTime::parse_from_rfc3339(&body.starts_at) else {
+            return Ok(Status422_ClientError(validation::failure(
+                "startsAt",
+                "invalid_format",
+            )));
+        };
+        let start = start.with_timezone(&Moscow);
+        let input = body.clone();
+        let result = self
+            .store
+            .run(move |connection| store::reserve(connection, input, now, start))
+            .await?;
+        Ok(match result {
+            BookingResult::Created => {
+                Status201_TheRequestHasSucceededAndANewResourceHasBeenCreatedAsAResult
+            }
+            BookingResult::TypeNotFound => Status404_TheServerCannotFindTheRequestedResource,
+            BookingResult::InvalidStart(code) => {
+                Status422_ClientError(validation::failure("startsAt", code))
+            }
+            BookingResult::SlotTaken => {
+                Status409_TheRequestConflictsWithTheCurrentStateOfTheServer(validation::failure(
+                    "startsAt",
+                    "slot_taken",
+                ))
+            }
+        })
     }
 }
 
@@ -200,6 +261,32 @@ impl Manage<AppError> for Api {
         })
     }
 
+    async fn manage_list_bookings(
+        &self,
+        _method: &Method,
+        _host: &Host,
+        _cookies: &CookieJar,
+        _claims: &Self::Claims,
+        params: &models::ManageListBookingsPathParams,
+    ) -> Result<ManageListBookingsResponse, AppError> {
+        use ManageListBookingsResponse::*;
+        let slug = params.slug.clone();
+        let now = DateTime::from((self.clock)());
+        let list = self
+            .store
+            .run(move |connection| {
+                if store::owner(connection, &slug)?.is_none() {
+                    return Ok(None);
+                }
+                Ok(Some(store::upcoming_bookings(connection, &slug, now)?))
+            })
+            .await?;
+        Ok(match list {
+            Some(bookings) => Status200_TheRequestHasSucceeded(bookings),
+            None => Status404_TheServerCannotFindTheRequestedResource,
+        })
+    }
+
     async fn manage_list_meeting_types(
         &self,
         _method: &Method,
@@ -246,7 +333,7 @@ impl Manage<AppError> for Api {
             Some(meeting_type) => {
                 Status201_TheRequestHasSucceededAndANewResourceHasBeenCreatedAsAResult(meeting_type)
             }
-            None => Status422_ClientError(meeting_type::failure("durationMinutes", "not_allowed")),
+            None => Status422_ClientError(validation::failure("durationMinutes", "not_allowed")),
         })
     }
 
@@ -279,7 +366,7 @@ fn internal_error(error: AppError) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-async fn normalize_manage_request(
+async fn normalize_request(
     State(api): State<Api>,
     matched: MatchedPath,
     cookies: CookieJar,
@@ -289,12 +376,13 @@ async fn normalize_manage_request(
     let creating_type = matched.as_str() == MEETING_TYPES_ROUTE && request.method() == Method::POST;
     let updating_durations =
         matched.as_str() == AVAILABLE_DURATIONS_ROUTE && request.method() == Method::PUT;
-    if !creating_type && !updating_durations {
+    let creating_booking = matched.as_str() == BOOKINGS_ROUTE && request.method() == Method::POST;
+    if !creating_type && !updating_durations && !creating_booking {
         return next.run(request).await;
     }
 
     // The generated handler checks authentication after its body extractor.
-    if !api.auth.has_session(&cookies, SESSION_COOKIE) {
+    if !creating_booking && !api.auth.has_session(&cookies, SESSION_COOKIE) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
@@ -305,7 +393,9 @@ async fn normalize_manage_request(
         Ok(json) => json,
         Err(rejection) => return rejection.into_response(),
     };
-    let normalized = if creating_type {
+    let normalized = if creating_booking {
+        booking::normalize(body).map(|input| serde_json::to_vec(&input))
+    } else if creating_type {
         let RoutePath(slug) = match RoutePath::<String>::from_request_parts(&mut parts, &()).await {
             Ok(path) => path,
             Err(rejection) => return rejection.into_response(),
@@ -360,9 +450,6 @@ pub fn app_with_clock(
         clock: Arc::new(clock),
     };
     Ok(server::new(api.clone())
-        .route_layer(middleware::from_fn_with_state(
-            api,
-            normalize_manage_request,
-        ))
+        .route_layer(middleware::from_fn_with_state(api, normalize_request))
         .route_layer(middleware::map_response(no_cache)))
 }
