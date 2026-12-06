@@ -1,13 +1,14 @@
 mod meeting_type;
+mod slots;
 mod store;
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::SystemTime};
 
 use async_trait::async_trait;
 use axum::{
     Json, Router,
     body::Body,
-    extract::{FromRequest, MatchedPath, Request, State},
+    extract::{FromRequest, FromRequestParts, MatchedPath, Path as RoutePath, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
@@ -15,16 +16,17 @@ use axum_extra::extract::{
     CookieJar,
     cookie::{Cookie, SameSite},
 };
+use chrono::SecondsFormat;
 use headers::Host;
 use http::{HeaderValue, Method, StatusCode, header};
 use okoshko_api::{
     apis::{
         CookieAuthentication, ErrorHandler,
-        booking::{Booking, GetBookingPageResponse},
+        booking::{Booking, GetBookingPageResponse, GetSlotsResponse},
         health::{CheckHealthResponse, Health},
         manage::{
             Manage, ManageCreateMeetingTypeResponse, ManageListMeetingTypesResponse,
-            ManageSignInResponse,
+            ManageSignInResponse, ManageUpdateAvailableDurationsResponse,
         },
     },
     models, server,
@@ -36,6 +38,7 @@ use uuid::Uuid;
 
 const SESSION_COOKIE: &str = "okoshko_owner";
 const MEETING_TYPES_ROUTE: &str = "/api/{slug}/manage/meeting-types";
+const AVAILABLE_DURATIONS_ROUTE: &str = "/api/{slug}/manage/available-durations";
 
 struct OwnerAuth {
     password: String,
@@ -54,6 +57,7 @@ impl OwnerAuth {
 struct Api {
     store: Store,
     auth: Arc<OwnerAuth>,
+    clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
 }
 
 impl AsRef<Api> for Api {
@@ -71,8 +75,7 @@ impl ErrorHandler<AppError> for Api {
         _cookies: &CookieJar,
         error: AppError,
     ) -> Result<Response, StatusCode> {
-        eprintln!("API error: {error}");
-        Err(StatusCode::INTERNAL_SERVER_ERROR)
+        Err(internal_error(error))
     }
 }
 
@@ -115,6 +118,34 @@ impl Booking<AppError> for Api {
             Some(page) => Status200_TheRequestHasSucceeded(page),
             None => Status404_TheServerCannotFindTheRequestedResource,
         })
+    }
+
+    async fn get_slots(
+        &self,
+        _method: &Method,
+        _host: &Host,
+        _cookies: &CookieJar,
+        params: &models::GetSlotsPathParams,
+    ) -> Result<GetSlotsResponse, AppError> {
+        use GetSlotsResponse::*;
+        let now = (self.clock)();
+        let id = params.meeting_type_id.clone();
+        let Some(duration) = self
+            .store
+            .run(move |connection| store::meeting_type_duration(connection, &id))
+            .await?
+        else {
+            return Ok(Status404_TheServerCannotFindTheRequestedResource);
+        };
+        let days = slots::booking_dates(now)
+            .map(|date| {
+                let starts = slots::starts_on(date, duration)
+                    .map(|start| start.to_rfc3339_opts(SecondsFormat::Secs, false))
+                    .collect();
+                models::SlotDay::new(date.to_string(), starts)
+            })
+            .collect();
+        Ok(Status200_TheRequestHasSucceeded(days))
     }
 }
 
@@ -179,20 +210,18 @@ impl Manage<AppError> for Api {
     ) -> Result<ManageListMeetingTypesResponse, AppError> {
         use ManageListMeetingTypesResponse::*;
         let slug = params.slug.clone();
-        let types = self
+        let list = self
             .store
             .run(move |connection| {
-                if store::owner(connection, &slug)?.is_none() {
+                let Some(durations) = store::available_durations(connection, &slug)? else {
                     return Ok(None);
-                }
-                store::meeting_types(connection, &slug).map(Some)
+                };
+                let types = store::meeting_types(connection, &slug)?;
+                Ok(Some(models::MeetingTypeList::new(durations, types)))
             })
             .await?;
-        Ok(match types {
-            Some(types) => Status200_TheRequestHasSucceeded(models::MeetingTypeList::new(
-                types,
-                meeting_type::AVAILABLE_DURATIONS.to_vec(),
-            )),
+        Ok(match list {
+            Some(list) => Status200_TheRequestHasSucceeded(list),
             None => Status404_TheServerCannotFindTheRequestedResource,
         })
     }
@@ -217,24 +246,55 @@ impl Manage<AppError> for Api {
             Some(meeting_type) => {
                 Status201_TheRequestHasSucceededAndANewResourceHasBeenCreatedAsAResult(meeting_type)
             }
-            None => Status404_TheServerCannotFindTheRequestedResource,
+            None => Status422_ClientError(meeting_type::failure("durationMinutes", "not_allowed")),
+        })
+    }
+
+    async fn manage_update_available_durations(
+        &self,
+        _method: &Method,
+        _host: &Host,
+        _cookies: &CookieJar,
+        _claims: &Self::Claims,
+        params: &models::ManageUpdateAvailableDurationsPathParams,
+        body: &models::AvailableDurations,
+    ) -> Result<ManageUpdateAvailableDurationsResponse, AppError> {
+        use ManageUpdateAvailableDurationsResponse::*;
+        let slug = params.slug.clone();
+        let durations = body.available_durations.clone();
+        let updated = self
+            .store
+            .run(move |connection| store::set_available_durations(connection, &slug, &durations))
+            .await?;
+        Ok(if updated {
+            Status204_ThereIsNoContentToSendForThisRequest
+        } else {
+            Status404_TheServerCannotFindTheRequestedResource
         })
     }
 }
 
-async fn normalize_meeting_type_request(
-    State(auth): State<Arc<OwnerAuth>>,
+fn internal_error(error: AppError) -> StatusCode {
+    eprintln!("API error: {error}");
+    StatusCode::INTERNAL_SERVER_ERROR
+}
+
+async fn normalize_manage_request(
+    State(api): State<Api>,
     matched: MatchedPath,
     cookies: CookieJar,
     request: Request,
     next: Next,
 ) -> Response {
-    if matched.as_str() != MEETING_TYPES_ROUTE || request.method() != Method::POST {
+    let creating_type = matched.as_str() == MEETING_TYPES_ROUTE && request.method() == Method::POST;
+    let updating_durations =
+        matched.as_str() == AVAILABLE_DURATIONS_ROUTE && request.method() == Method::PUT;
+    if !creating_type && !updating_durations {
         return next.run(request).await;
     }
 
     // The generated handler checks authentication after its body extractor.
-    if !auth.has_session(&cookies, SESSION_COOKIE) {
+    if !api.auth.has_session(&cookies, SESSION_COOKIE) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
@@ -245,11 +305,28 @@ async fn normalize_meeting_type_request(
         Ok(json) => json,
         Err(rejection) => return rejection.into_response(),
     };
-    let normalized = match meeting_type::normalize(body) {
-        Ok(input) => input,
+    let normalized = if creating_type {
+        let RoutePath(slug) = match RoutePath::<String>::from_request_parts(&mut parts, &()).await {
+            Ok(path) => path,
+            Err(rejection) => return rejection.into_response(),
+        };
+        let durations = match api
+            .store
+            .run(move |connection| store::available_durations(connection, &slug))
+            .await
+        {
+            Ok(Some(durations)) => durations,
+            Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+            Err(error) => return internal_error(error).into_response(),
+        };
+        meeting_type::normalize(body, &durations).map(|input| serde_json::to_vec(&input))
+    } else {
+        meeting_type::normalize_available_durations(body).map(|input| serde_json::to_vec(&input))
+    };
+    let body = match normalized {
+        Ok(input) => input.expect("validated input is serializable"),
         Err(errors) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(errors)).into_response(),
     };
-    let body = serde_json::to_vec(&normalized).expect("meeting type is serializable");
     parts.headers.remove(header::CONTENT_LENGTH);
     next.run(Request::from_parts(parts, Body::from(body))).await
 }
@@ -262,6 +339,14 @@ async fn no_cache(mut response: Response) -> Response {
 }
 
 pub fn app(database_path: &Path, password: String) -> Result<Router, AppError> {
+    app_with_clock(database_path, password, SystemTime::now)
+}
+
+pub fn app_with_clock(
+    database_path: &Path,
+    password: String,
+    clock: impl Fn() -> SystemTime + Send + Sync + 'static,
+) -> Result<Router, AppError> {
     if password.is_empty() {
         return Err("OKOSHKO_OWNER_PASSWORD must not be empty".into());
     }
@@ -271,12 +356,13 @@ pub fn app(database_path: &Path, password: String) -> Result<Router, AppError> {
     });
     let api = Api {
         store: Store::open(database_path)?,
-        auth: auth.clone(),
+        auth,
+        clock: Arc::new(clock),
     };
-    Ok(server::new(api)
+    Ok(server::new(api.clone())
         .route_layer(middleware::from_fn_with_state(
-            auth,
-            normalize_meeting_type_request,
+            api,
+            normalize_manage_request,
         ))
         .route_layer(middleware::map_response(no_cache)))
 }

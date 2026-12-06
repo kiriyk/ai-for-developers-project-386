@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import type { BookingPage } from './api/generated'
 import { Profile, Wordmark } from './Brand'
+import { BookingCalendar } from './BookingCalendar'
+import type { CalendarSelection } from './BookingCalendar'
 import { GuestFrame } from './GuestFrame'
 
 export function GuestPage({ page }: { page: BookingPage }) {
   const [selectedId, setSelectedId] = useState(page.meetingTypes[0]?.id)
+  const [calendar, setCalendar] = useState<CalendarSelection>({ date: null, week: 0 })
   const selected = page.meetingTypes.find((type) => type.id === selectedId)
 
   return (
@@ -39,6 +42,14 @@ export function GuestPage({ page }: { page: BookingPage }) {
             </>
           )}
         </section>
+        {selected && (
+          <BookingCalendar
+            key={selected.id}
+            meetingTypeId={selected.id}
+            selection={calendar}
+            onChange={setCalendar}
+          />
+        )}
       </GuestFrame>
     </main>
   )

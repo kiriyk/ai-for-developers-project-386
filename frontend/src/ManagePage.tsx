@@ -4,6 +4,7 @@ import { hasStatus, manage } from './api/client'
 import type { MeetingTypeList, OwnerProfile } from './api/generated'
 import { Profile, Wordmark } from './Brand'
 import { MeetingTypeForm } from './MeetingTypeForm'
+import { AvailableDurationsForm } from './AvailableDurationsForm'
 
 type Cabinet =
   | { kind: 'loading' }
@@ -13,7 +14,9 @@ type Cabinet =
 
 export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile }) {
   const [cabinet, setCabinet] = useState<Cabinet>({ kind: 'loading' })
-  const [adding, setAdding] = useState(false)
+  const [editor, setEditor] = useState<'type' | 'durations' | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [openError, setOpenError] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -34,8 +37,23 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
   }, [slug])
 
   function showLogin() {
-    setAdding(false)
+    setEditor(null)
     setCabinet({ kind: 'login' })
+  }
+
+  async function openEditor(next: 'type' | 'durations') {
+    setOpening(true)
+    setOpenError(false)
+    try {
+      const data = await manage.manageListMeetingTypes({ slug })
+      setCabinet({ kind: 'ready', data })
+      setEditor(next)
+    } catch (error) {
+      if (hasStatus(error, 401)) showLogin()
+      else setOpenError(true)
+    } finally {
+      setOpening(false)
+    }
   }
 
   return (
@@ -48,10 +66,25 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
         <section className="manage-intro">
           <Profile owner={owner} />
           <h1>Кабинет владельца</h1>
-          {cabinet.kind === 'ready' && !adding && (
-            <button type="button" className="primary" onClick={() => setAdding(true)}>
-              Создать тип встречи
-            </button>
+          {cabinet.kind === 'ready' && editor === null && (
+            <div className="form-actions manage-actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={opening}
+                onClick={() => void openEditor('type')}
+              >
+                Создать тип встречи
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={opening}
+                onClick={() => void openEditor('durations')}
+              >
+                Настроить длительности
+              </button>
+            </div>
           )}
         </section>
         <section className="manage-work">
@@ -61,11 +94,11 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
             <LoginForm slug={slug} onLogin={(data) => setCabinet({ kind: 'ready', data })} />
           )}
           {cabinet.kind === 'ready' &&
-            (adding ? (
+            (editor === 'type' ? (
               <MeetingTypeForm
                 slug={slug}
                 durations={cabinet.data.availableDurations}
-                onCancel={() => setAdding(false)}
+                onCancel={() => setEditor(null)}
                 onUnauthorized={showLogin}
                 onCreate={(type) => {
                   setCabinet({
@@ -75,12 +108,28 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
                       meetingTypes: [...cabinet.data.meetingTypes, type],
                     },
                   })
-                  setAdding(false)
+                  setEditor(null)
+                }}
+              />
+            ) : editor === 'durations' ? (
+              <AvailableDurationsForm
+                slug={slug}
+                durations={cabinet.data.availableDurations}
+                onCancel={() => setEditor(null)}
+                onUnauthorized={showLogin}
+                onSave={(availableDurations) => {
+                  setCabinet({ kind: 'ready', data: { ...cabinet.data, availableDurations } })
+                  setEditor(null)
                 }}
               />
             ) : (
               <>
                 <h2>Типы встреч</h2>
+                {openError && (
+                  <p className="field-error" role="alert">
+                    Не удалось загрузить доступные длительности.
+                  </p>
+                )}
                 {cabinet.data.meetingTypes.length === 0 ? (
                   <p className="muted">У вас пока нет типов встреч.</p>
                 ) : (

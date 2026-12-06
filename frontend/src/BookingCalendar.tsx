@@ -1,0 +1,194 @@
+import { useEffect, useRef, useState } from 'react'
+import { booking } from './api/client'
+import type { SlotDay } from './api/generated'
+
+const monthFormat = new Intl.DateTimeFormat('ru-RU', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+const dateFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+})
+const weekdayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' })
+const weekLength = 7
+
+export type CalendarSelection = {
+  date: string | null
+  week: number
+}
+
+type Props = {
+  meetingTypeId: string
+  selection: CalendarSelection
+  onChange: (selection: CalendarSelection) => void
+}
+
+export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
+  const [result, setResult] = useState<SlotDay[] | 'error' | null>(null)
+  const [selectedStart, setSelectedStart] = useState<string | null>(null)
+  const daysRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const days = await booking.getSlots({ meetingTypeId }, { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setResult(days.length === 2 * weekLength ? days : 'error')
+        }
+      } catch {
+        if (!controller.signal.aborted) setResult('error')
+      }
+    }
+
+    void load()
+    return () => controller.abort()
+  }, [meetingTypeId])
+
+  if (result === null)
+    return (
+      <p className="muted" role="status">
+        Загружаем свободное время…
+      </p>
+    )
+  if (result === 'error') return <p role="alert">Не удалось загрузить свободное время.</p>
+
+  const { date: selectedDate, week: activeWeek } = selection
+  const selectedIndex = result.findIndex(({ date }) => date === selectedDate)
+  const selectedDay = result[selectedIndex]
+  const selectedWeek = Math.floor(selectedIndex / weekLength)
+  const weeks = [result.slice(0, weekLength), result.slice(weekLength)]
+  const activeDays = weeks[activeWeek]
+  const nextAvailable =
+    selectedDay &&
+    result.findIndex(({ starts }, index) => index > selectedIndex && starts.length > 0)
+
+  function focusDay(index: number) {
+    requestAnimationFrame(() => {
+      daysRef.current?.querySelectorAll<HTMLButtonElement>('.calendar-day')[index]?.focus()
+    })
+  }
+
+  function chooseDay(day: SlotDay, index: number) {
+    if (day.date !== selectedDate) setSelectedStart(null)
+    onChange({ date: day.date, week: Math.floor(index / weekLength) })
+  }
+
+  function changeWeek(week: number) {
+    onChange({ date: selectedDate, week })
+    focusDay(week * weekLength)
+  }
+
+  return (
+    <div className="booking-calendar">
+      <section aria-labelledby="calendar-title">
+        <div className="calendar-heading">
+          <h2 id="calendar-title">Выберите дату</h2>
+          <span className="calendar-month">
+            {monthFormat.formatRange(new Date(result[0].date), new Date(result.at(-1)!.date))}
+          </span>
+        </div>
+        <nav className="calendar-week-nav" aria-label="Переключение недель">
+          <button
+            type="button"
+            aria-label="Предыдущая неделя"
+            disabled={activeWeek === 0}
+            onClick={() => changeWeek(activeWeek - 1)}
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+          <span aria-live="polite">
+            {dateFormat.formatRange(
+              new Date(activeDays[0].date),
+              new Date(activeDays.at(-1)!.date),
+            )}
+          </span>
+          <button
+            type="button"
+            aria-label="Следующая неделя"
+            disabled={activeWeek === weeks.length - 1}
+            onClick={() => changeWeek(activeWeek + 1)}
+          >
+            <span aria-hidden="true">›</span>
+          </button>
+        </nav>
+        <div className="calendar-weeks" ref={daysRef}>
+          {weeks.map((days, week) => (
+            <div
+              className={`calendar-week${week === activeWeek ? '' : ' calendar-week-away'}`}
+              key={days[0].date}
+            >
+              {days.map((day, index) => {
+                const date = new Date(day.date)
+                const weekday = weekdayFormat.format(date)
+                const available = day.starts.length > 0
+                return (
+                  <button
+                    className={`calendar-day${available ? '' : ' calendar-day-empty'}`}
+                    type="button"
+                    key={day.date}
+                    aria-label={`${dateFormat.format(date)}, ${weekday}, ${available ? 'есть свободное время' : 'свободного времени нет'}`}
+                    aria-pressed={day.date === selectedDate}
+                    onClick={() => chooseDay(day, week * weekLength + index)}
+                  >
+                    <small>{weekday}</small>
+                    <strong>{date.getUTCDate()}</strong>
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </section>
+      {selectedDay && (
+        <section
+          className={`calendar-times${activeWeek === selectedWeek ? '' : ' calendar-times-away'}`}
+          aria-labelledby="calendar-times-title"
+        >
+          <div className="calendar-heading">
+            <h2 id="calendar-times-title">{dateFormat.format(new Date(selectedDay.date))}</h2>
+            <span>По Москве</span>
+          </div>
+          {selectedDay.starts.length === 0 ? (
+            <div className="calendar-empty">
+              <p>На эту дату нет свободного времени.</p>
+              {nextAvailable !== undefined && nextAvailable >= 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    chooseDay(result[nextAvailable], nextAvailable)
+                    focusDay(nextAvailable)
+                  }}
+                >
+                  Следующий доступный день
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="calendar-starts">
+              {selectedDay.starts.map((start) => (
+                <button
+                  type="button"
+                  key={start}
+                  aria-pressed={selectedStart === start}
+                  onClick={() => setSelectedStart(start)}
+                >
+                  {start.slice(11, 16)}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+      {selectedDay && activeWeek !== selectedWeek && (
+        <p className="calendar-week-prompt muted">
+          Выберите дату на этой неделе, чтобы увидеть время.
+        </p>
+      )}
+    </div>
+  )
+}

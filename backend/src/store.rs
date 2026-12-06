@@ -25,8 +25,14 @@ impl Store {
                 description TEXT,
                 duration_minutes INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS duration_settings (
+                owner_slug TEXT PRIMARY KEY NOT NULL REFERENCES owners(slug),
+                minutes TEXT NOT NULL
+            );
             INSERT INTO owners (slug, display_name) VALUES ('kiriyk', 'Кирилл Куверин')
-            ON CONFLICT (slug) DO NOTHING;",
+            ON CONFLICT (slug) DO NOTHING;
+            INSERT INTO duration_settings (owner_slug, minutes) VALUES ('kiriyk', '[15,30,45,60]')
+            ON CONFLICT (owner_slug) DO NOTHING;",
         )?;
         Ok(Self(Arc::from(path)))
     }
@@ -45,6 +51,33 @@ impl Store {
         .await??;
         Ok(result)
     }
+}
+
+pub fn available_durations(
+    connection: &Connection,
+    slug: &str,
+) -> rusqlite::Result<Option<Vec<u32>>> {
+    let mut statement = connection.prepare(
+        "SELECT duration.value FROM duration_settings, json_each(minutes) AS duration
+         WHERE owner_slug = ?1 ORDER BY duration.key",
+    )?;
+    let durations: Vec<u32> = statement
+        .query_map([slug], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((!durations.is_empty()).then_some(durations))
+}
+
+pub fn set_available_durations(
+    connection: &Connection,
+    slug: &str,
+    durations: &[u32],
+) -> rusqlite::Result<bool> {
+    let json = serde_json::to_string(durations).expect("integer list is serializable");
+    let updated = connection.execute(
+        "UPDATE duration_settings SET minutes = ?2 WHERE owner_slug = ?1",
+        params![slug, json],
+    )?;
+    Ok(updated == 1)
 }
 
 pub fn owner(connection: &Connection, slug: &str) -> rusqlite::Result<Option<OwnerProfile>> {
@@ -87,6 +120,16 @@ pub fn meeting_types(connection: &Connection, slug: &str) -> rusqlite::Result<Ve
         .collect()
 }
 
+pub fn meeting_type_duration(connection: &Connection, id: &str) -> rusqlite::Result<Option<u32>> {
+    connection
+        .query_row(
+            "SELECT duration_minutes FROM meeting_types WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+}
+
 pub fn create_meeting_type(
     connection: &Connection,
     slug: &str,
@@ -100,7 +143,11 @@ pub fn create_meeting_type(
     };
     let inserted = connection.execute(
         "INSERT INTO meeting_types (id, owner_slug, title, description, duration_minutes)
-         SELECT ?1, slug, ?3, ?4, ?5 FROM owners WHERE slug = ?2",
+         SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE EXISTS (
+             SELECT 1 FROM duration_settings, json_each(minutes) AS duration
+             WHERE owner_slug = ?2 AND duration.value = ?5
+         )",
         params![
             meeting_type.id,
             slug,
