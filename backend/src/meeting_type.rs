@@ -1,15 +1,23 @@
-use okoshko_api::models::{FieldError, NewMeetingType, ValidationFailure};
+use std::collections::HashSet;
+
+use okoshko_api::models::{AvailableDurations, FieldError, NewMeetingType, ValidationFailure};
 use serde_json::Value;
 
-pub const AVAILABLE_DURATIONS: [i32; 4] = [15, 30, 45, 60];
-
-pub fn normalize(body: Value) -> Result<NewMeetingType, ValidationFailure> {
+pub fn normalize(
+    body: Value,
+    available_durations: &[u32],
+) -> Result<NewMeetingType, ValidationFailure> {
     let body = body
         .as_object()
-        .ok_or_else(|| ValidationFailure::new(vec![error("body", "invalid_type")]))?;
+        .ok_or_else(|| failure("body", "invalid_type"))?;
     let title = text(body.get("title"), 100).and_then(|value| value.ok_or("required"));
     let description = text(body.get("description"), 1000);
-    let minutes = duration(body.get("durationMinutes"));
+    let minutes = duration(body.get("durationMinutes")).and_then(|minutes| {
+        available_durations
+            .contains(&minutes)
+            .then_some(minutes)
+            .ok_or("not_allowed")
+    });
 
     match (title, description, minutes) {
         (Ok(title), Ok(description), Ok(duration_minutes)) => Ok(NewMeetingType {
@@ -29,6 +37,43 @@ pub fn normalize(body: Value) -> Result<NewMeetingType, ValidationFailure> {
             Err(ValidationFailure::new(errors))
         }
     }
+}
+
+pub fn normalize_available_durations(body: Value) -> Result<AvailableDurations, ValidationFailure> {
+    const FIELD: &str = "availableDurations";
+    let body = body
+        .as_object()
+        .ok_or_else(|| failure("body", "invalid_type"))?;
+    let values = body
+        .get(FIELD)
+        .ok_or_else(|| failure(FIELD, "required"))?
+        .as_array()
+        .ok_or_else(|| failure(FIELD, "invalid_type"))?;
+    if values.is_empty() {
+        return Err(failure(FIELD, "required"));
+    }
+
+    let mut seen = HashSet::new();
+    let mut minutes = Vec::new();
+    let mut errors = Vec::new();
+    for (index, value) in values.iter().enumerate() {
+        match duration(Some(value)) {
+            Ok(value) if seen.insert(value) => minutes.push(value),
+            result => errors.push(error(
+                &format!("{FIELD}.{index}"),
+                result.err().unwrap_or("duplicate"),
+            )),
+        }
+    }
+    if errors.is_empty() {
+        Ok(AvailableDurations::new(minutes))
+    } else {
+        Err(ValidationFailure::new(errors))
+    }
+}
+
+pub fn failure(field: &str, code: &str) -> ValidationFailure {
+    ValidationFailure::new(vec![error(field, code)])
 }
 
 fn error(field: &str, code: &str) -> FieldError {
@@ -56,12 +101,8 @@ fn duration(value: Option<&Value>) -> Result<u32, &'static str> {
     if !(15..=720).contains(&minutes) {
         return Err("out_of_range");
     }
-    let minutes = minutes as i32;
     if minutes % 15 != 0 {
         return Err("invalid_step");
-    }
-    if !AVAILABLE_DURATIONS.contains(&minutes) {
-        return Err("not_allowed");
     }
     Ok(minutes as u32)
 }

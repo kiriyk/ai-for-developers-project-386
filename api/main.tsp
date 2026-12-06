@@ -44,7 +44,6 @@ model NewMeetingType {
   @minValue(15)
   @maxValue(720)
   @TypeSpec.JsonSchema.multipleOf(15)
-  @doc("При создании выберите значение из availableDurations. Начальный список: 15, 30, 45 и 60 минут.")
   durationMinutes: int32;
 }
 
@@ -57,9 +56,14 @@ model BookingPage {
   meetingTypes: MeetingType[];
 }
 
-model MeetingTypeList {
+model AvailableDurations {
+  @minItems(1)
+  @doc("Значения без повторов. Начальный список: 15, 30, 45 и 60 минут.")
+  availableDurations: NewMeetingType.durationMinutes[];
+}
+
+model MeetingTypeList extends AvailableDurations {
   meetingTypes: MeetingType[];
-  availableDurations: int32[];
 }
 
 model OwnerLogin {
@@ -81,7 +85,7 @@ model ValidationFailure {
   errors: FieldError[];
 }
 
-model InvalidMeetingType {
+model InvalidInput {
   @statusCode _: 422;
   @body body: ValidationFailure;
 }
@@ -90,6 +94,20 @@ model InvalidMeetingType {
 @route("/api/{slug}")
 @get
 op getBookingPage(@path slug: Slug): BookingPage | NotFound;
+
+model SlotDay {
+  @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+  date: string;
+
+  @doc("Свободные старты по возрастанию в RFC 3339 со смещением Москвы. В день без слотов массив пуст.")
+  starts: string[];
+}
+
+@tag("Booking")
+@route("/api/meeting-types/{meetingTypeId}/slots")
+@get
+@doc("14 календарных дней по возрастанию, начиная с завтра по Europe/Moscow.")
+op getSlots(@path meetingTypeId: string): SlotDay[] | NotFound;
 
 @tag("Manage")
 @useAuth(OwnerSession)
@@ -107,7 +125,13 @@ namespace Manage {
 
   @route("/meeting-types")
   @post
+  @doc("При создании выберите длительность из текущего списка availableDurations.")
   op createMeetingType(@path slug: Slug, @body meetingType: NewMeetingType):
     {@statusCode _: 201; @body body: MeetingType}
-    | BadRequest | Unauthorized | NotFound | UnsupportedMediaType | InvalidMeetingType;
+    | BadRequest | Unauthorized | NotFound | UnsupportedMediaType | InvalidInput;
+
+  @route("/available-durations")
+  @put
+  op updateAvailableDurations(@path slug: Slug, @body settings: AvailableDurations):
+    NoContentResponse | BadRequest | Unauthorized | NotFound | UnsupportedMediaType | InvalidInput;
 }

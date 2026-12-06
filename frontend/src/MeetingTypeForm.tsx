@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { hasStatus, manage } from './api/client'
-import { ValidationFailureFromJSON } from './api/generated'
+import { hasStatus, manage, readFieldErrors } from './api/client'
 import type { MeetingType } from './api/generated'
 
 type FormProps = {
@@ -59,8 +58,7 @@ export function MeetingTypeForm({
         onUnauthorized()
       } else if (hasStatus(error, 422)) {
         try {
-          const { errors } = ValidationFailureFromJSON(await error.response.json())
-          setFieldErrors(Object.fromEntries(errors.map(({ field, code }) => [field, code])))
+          setFieldErrors(await readFieldErrors(error.response))
         } catch {
           setFormError('Не удалось прочитать ошибки полей.')
         }

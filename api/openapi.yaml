@@ -20,6 +20,29 @@ paths:
                 $ref: '#/components/schemas/Health'
       tags:
         - Health
+  /api/meeting-types/{meetingTypeId}/slots:
+    get:
+      operationId: getSlots
+      description: 14 календарных дней по возрастанию, начиная с завтра по Europe/Moscow.
+      parameters:
+        - name: meetingTypeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SlotDay'
+        '404':
+          description: The server cannot find the requested resource.
+      tags:
+        - Booking
   /api/{slug}:
     get:
       operationId: getBookingPage
@@ -40,6 +63,42 @@ paths:
           description: The server cannot find the requested resource.
       tags:
         - Booking
+  /api/{slug}/manage/available-durations:
+    put:
+      operationId: Manage_updateAvailableDurations
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: There is no content to send for this request, but the headers may be useful.
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+        '401':
+          description: Access is unauthorized.
+        '404':
+          description: The server cannot find the requested resource.
+        '415':
+          description: Client error
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+      tags:
+        - Manage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailableDurations'
+      security:
+        - ApiKeyAuth: []
   /api/{slug}/manage/meeting-types:
     get:
       operationId: Manage_listMeetingTypes
@@ -66,6 +125,7 @@ paths:
         - ApiKeyAuth: []
     post:
       operationId: Manage_createMeetingType
+      description: При создании выберите длительность из текущего списка availableDurations.
       parameters:
         - name: slug
           in: path
@@ -142,6 +202,21 @@ paths:
         - {}
 components:
   schemas:
+    AvailableDurations:
+      type: object
+      required:
+        - availableDurations
+      properties:
+        availableDurations:
+          type: array
+          items:
+            type: integer
+            format: int32
+            minimum: 15
+            maximum: 720
+            multipleOf: 15
+          minItems: 1
+          description: 'Значения без повторов. Начальный список: 15, 30, 45 и 60 минут.'
     BookingPage:
       type: object
       required:
@@ -186,17 +261,13 @@ components:
       type: object
       required:
         - meetingTypes
-        - availableDurations
       properties:
         meetingTypes:
           type: array
           items:
             $ref: '#/components/schemas/MeetingType'
-        availableDurations:
-          type: array
-          items:
-            type: integer
-            format: int32
+      allOf:
+        - $ref: '#/components/schemas/AvailableDurations'
     NewMeetingType:
       type: object
       required:
@@ -218,7 +289,6 @@ components:
           minimum: 15
           maximum: 720
           multipleOf: 15
-          description: 'При создании выберите значение из availableDurations. Начальный список: 15, 30, 45 и 60 минут.'
     OwnerLogin:
       type: object
       required:
@@ -239,6 +309,20 @@ components:
           type: string
         bio:
           type: string
+    SlotDay:
+      type: object
+      required:
+        - date
+        - starts
+      properties:
+        date:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        starts:
+          type: array
+          items:
+            type: string
+          description: Свободные старты по возрастанию в RFC 3339 со смещением Москвы. В день без слотов массив пуст.
     ValidationFailure:
       type: object
       required:
