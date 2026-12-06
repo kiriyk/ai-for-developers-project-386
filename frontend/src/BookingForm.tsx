@@ -73,14 +73,15 @@ export function BookingForm({
       })
       onBooked()
     } catch (error) {
-      if (!hasStatus(error, 409) && !hasStatus(error, 422)) {
+      const isConflict = hasStatus(error, 409)
+      if (!isConflict && !hasStatus(error, 422)) {
         setFormError('Не удалось сохранить запись.')
         return
       }
 
       try {
         const errors = await readFieldErrors(error.response)
-        if (error.response.status === 409) {
+        if (isConflict) {
           if (errors.startsAt === 'slot_taken') onUnavailable('taken')
           else setFormError('Не удалось сохранить запись.')
         } else if (errors.startsAt === 'out_of_range') {
