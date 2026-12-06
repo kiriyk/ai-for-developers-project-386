@@ -24,4 +24,5 @@ jobs:
         with:
           version: 2026.12.2
       - run: mise exec -- npm ci
+      - run: mise exec -- npm exec -- playwright install --with-deps --only-shell chromium
       - run: mise run check

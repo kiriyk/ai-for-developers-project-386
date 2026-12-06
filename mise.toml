@@ -10,22 +10,25 @@ jactionlint = "2.7.0"
 experimental = true
 
 [tasks.setup]
-description = "Установить зависимости и сгенерировать API"
-run = ["npm ci", "npm run generate"]
+description = "Установить зависимости и Chromium, сгенерировать API"
+run = ["npm ci", "npm exec -- playwright install --only-shell chromium", "npm run generate"]
 
 [tasks.generate]
 description = "Сгенерировать OpenAPI, Rust/Axum и TypeScript SDK"
 run = "npm run generate"
 
 [tasks.check]
-description = "Проверить API, Rust, фронтенд и GitHub Actions"
+description = "Проверить API, Rust, фронтенд, сценарий в Chromium и GitHub Actions"
 run = [
   "npm run generate",
   "cargo fmt --package okoshko_backend --check",
   "cargo clippy --package okoshko_backend --all-targets -- -D warnings",
   "cargo test --package okoshko_backend --locked",
   "npm run check --workspace frontend",
-  "jactionlint .github/workflows/check.yml",
+  "npm exec -- oxfmt --config frontend/.oxfmtrc.json --check playwright.config.ts tests/browser",
+  "npm run build --workspace frontend",
+  "npm run test:browser",
+  "jactionlint .github/workflows/check.yml .github/workflows/release-please.yml",
 ]
 
 [tasks.build]

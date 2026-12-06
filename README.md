@@ -194,6 +194,10 @@ mise run dev
 ```
 
 Хук `pre-commit` и workflow `Checks` выполняют `mise run check`.
+В эту команду входит сценарий Playwright в Chromium с настоящим Axum,
+собранным фронтендом и временной SQLite. На Linux для установки
+системных зависимостей Chromium используйте
+`mise exec -- npm exec -- playwright install-deps chromium`.
 Хук `commit-msg` проверяет формат сообщений по правилам из [AGENTS.md](AGENTS.md).
 
 Команда `read` ждёт пароль владельца и скрывает ввод.
@@ -214,7 +218,7 @@ mise daemons stop    # Остановить оба сервиса
 
 ```bash
 mise run generate  # TypeSpec → OpenAPI → серверная библиотека и SDK
-mise run check     # API, rustfmt, Clippy, HTTP-тесты, TypeScript, Oxlint, Oxfmt и GitHub Actions
+mise run check     # Контракт, код, HTTP-тесты, Chromium и GitHub Actions
 mise run build     # Сборка сервера и фронтенда
 ```
 
@@ -229,6 +233,15 @@ mise run build     # Сборка сервера и фронтенда
 Серверная библиотека в `backend/generated/` и SDK в
 `frontend/src/api/generated/` создаются командой `mise run generate`
 и исключены из Git. Бизнес-эндпоинты добавляются через TypeSpec-контракт.
+
+## Релизы
+
+После обновления `main` workflow Release Please открывает или обновляет
+release PR по Conventional Commits. GitHub Actions нужна настройка
+**Allow GitHub Actions to create and approve pull requests** в репозитории.
+Запуск проверок для release PR, открытого через `GITHUB_TOKEN`, нужно
+одобрить в GitHub. [Правила запуска workflow](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+Слияние release PR создаёт тег и GitHub Release.
 
 ## Развёртывание демо
 
