@@ -249,6 +249,24 @@ release PR по Conventional Commits. GitHub Actions нужна настройк
 Axum обслуживает API и собранный React. Caddy принимает HTTPS для
 `okoshko-hexlet.duckdns.org` и передаёт запросы на `127.0.0.1:8092`.
 
+### Обновление по релизу
+
+После публикации релиза Actions ждёт успешный `Checks` для коммита тега,
+собирает `ghcr.io/kiriyk/okoshko:<тег>` и передаёт серверу digest образа.
+Для повторной выкладки или возврата к совместимой версии запустите
+**Deploy Demo** на `main` с опубликованным тегом. После смены контейнера
+workflow проверяет HTTPS `/api/health`. [Решение по релизным образам](docs/adr/0001-demo-release-images.md)
+
+Для настройки сервера установите `deploy-release.sh` и `compose.release.yaml`
+из каталога `deploy/` в одну директорию. Выделенный ключ CI в
+`authorized_keys` запускает только этот скрипт с параметрами
+`deploy <тег> <digest>`. GitHub Environment `demo` доступен из `main`
+и содержит секрет `DEMO_SSH_KEY`, адрес `DEMO_SSH_HOST`
+и проверенный ключ хоста `DEMO_SSH_KNOWN_HOSTS` в Variables.
+Новый пакет в GHCR нужно сделать публичным перед первой выкладкой.
+
+### Первичная настройка демо
+
 В каталоге с исходниками однократно создайте файл `.env` с паролем владельца.
 Файл исключён из Git и контекста сборки Docker.
 
@@ -275,8 +293,7 @@ sudo systemctl reload caddy
 curl --fail https://okoshko-hexlet.duckdns.org/api/health
 ```
 
-После обновления исходников снова выполните `docker compose up -d --build`
-в том же каталоге. Compose подключит прежний том.
+Выкладка релизного образа использует этот же каталог и том `okoshko_data`.
 
 ## Проверка
 
