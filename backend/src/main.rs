@@ -1,6 +1,6 @@
 use std::{env, fs, path::PathBuf};
 
-use okoshko_backend::app;
+use okoshko_backend::{app, with_frontend};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -16,9 +16,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         fs::create_dir_all(directory)?;
     }
 
-    let app = app(&database, password)?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
-    println!("Окошко API: http://{}", listener.local_addr()?);
+    let mut app = app(&database, password)?;
+    if let Some(directory) = env::var_os("OKOSHKO_FRONTEND_DIR") {
+        app = with_frontend(app, &PathBuf::from(directory))?;
+    }
+    let address = match env::var("OKOSHKO_LISTEN_ADDR") {
+        Ok(address) => address,
+        Err(env::VarError::NotPresent) => "127.0.0.1:3000".to_owned(),
+        Err(error) => return Err(error.into()),
+    };
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    println!("Окошко слушает http://{}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())
 }

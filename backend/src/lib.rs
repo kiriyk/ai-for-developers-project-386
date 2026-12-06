@@ -13,6 +13,7 @@ use axum::{
     extract::{FromRequest, FromRequestParts, MatchedPath, Path as RoutePath, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
+    routing::get_service,
 };
 use axum_extra::extract::{
     CookieJar,
@@ -39,6 +40,7 @@ use serde_json::Value;
 use slots::Interval;
 use store::{AppError, BookingResult, Store};
 use subtle::ConstantTimeEq;
+use tower_http::services::{ServeDir, ServeFile};
 use uuid::Uuid;
 
 const BOOKINGS_ROUTE: &str = "/api/bookings";
@@ -430,6 +432,29 @@ async fn no_cache(mut response: Response) -> Response {
 
 pub fn app(database_path: &Path, password: String) -> Result<Router, AppError> {
     app_with_clock(database_path, password, SystemTime::now)
+}
+
+pub fn with_frontend(app: Router, directory: &Path) -> Result<Router, AppError> {
+    let index = directory.join("index.html");
+    if !index.is_file() {
+        return Err(format!("Frontend build is missing {}", index.display()).into());
+    }
+    let page = get_service(ServeFile::new(index));
+    let frontend = Router::new()
+        .route("/", page.clone())
+        .route("/{slug}", page.clone())
+        .route("/{slug}/", page.clone())
+        .route("/{slug}/manage", page.clone())
+        .route("/{slug}/manage/", page)
+        .nest_service("/assets", ServeDir::new(directory.join("assets")))
+        .nest_service("/brand", ServeDir::new(directory.join("brand")))
+        .route_layer(middleware::from_fn(|request: Request, next: Next| async {
+            if request.uri().path().split('/').nth(1) == Some("api") {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            next.run(request).await
+        }));
+    Ok(app.fallback_service(frontend))
 }
 
 pub fn app_with_clock(

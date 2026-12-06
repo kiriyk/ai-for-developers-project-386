@@ -1,0 +1,14 @@
+name: okoshko
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      OKOSHKO_OWNER_PASSWORD: ${OKOSHKO_OWNER_PASSWORD:?Set OKOSHKO_OWNER_PASSWORD in .env}
+    ports:
+      - '127.0.0.1:8092:3000'
+    volumes:
+      - data:/data
+
+volumes:
+  data:

@@ -1,0 +1,9 @@
+**/.env*
+.git
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+backend/generated
+frontend/src/api/generated
+target
+data
