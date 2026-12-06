@@ -16,6 +16,10 @@ paths:
           description: The request has succeeded and a new resource has been created as a result.
         '400':
           description: The server could not understand the request due to invalid syntax.
+          content:
+            text/plain:
+              schema:
+                type: string
         '404':
           description: The server cannot find the requested resource.
         '409':
@@ -26,6 +30,10 @@ paths:
                 $ref: '#/components/schemas/ValidationFailure'
         '415':
           description: Client error
+          content:
+            text/plain:
+              schema:
+                type: string
         '422':
           description: Client error
           content:
@@ -79,6 +87,7 @@ paths:
   /api/{slug}:
     get:
       operationId: getBookingPage
+      description: Сегменты health и bookings зарезервированы для API.
       parameters:
         - name: slug
           in: path
@@ -110,12 +119,20 @@ paths:
           description: There is no content to send for this request, but the headers may be useful.
         '400':
           description: The server could not understand the request due to invalid syntax.
+          content:
+            text/plain:
+              schema:
+                type: string
         '401':
           description: Access is unauthorized.
         '404':
           description: The server cannot find the requested resource.
         '415':
           description: Client error
+          content:
+            text/plain:
+              schema:
+                type: string
         '422':
           description: Client error
           content:
@@ -201,12 +218,20 @@ paths:
                 $ref: '#/components/schemas/MeetingType'
         '400':
           description: The server could not understand the request due to invalid syntax.
+          content:
+            text/plain:
+              schema:
+                type: string
         '401':
           description: Access is unauthorized.
         '404':
           description: The server cannot find the requested resource.
         '415':
           description: Client error
+          content:
+            text/plain:
+              schema:
+                type: string
         '422':
           description: Client error
           content:
@@ -242,14 +267,26 @@ paths:
                 type: string
         '400':
           description: The server could not understand the request due to invalid syntax.
+          content:
+            text/plain:
+              schema:
+                type: string
         '401':
           description: Access is unauthorized.
         '404':
           description: The server cannot find the requested resource.
         '415':
           description: Client error
+          content:
+            text/plain:
+              schema:
+                type: string
         '422':
           description: Client error
+          content:
+            text/plain:
+              schema:
+                type: string
       tags:
         - Manage
       requestBody:
@@ -312,11 +349,24 @@ components:
       type: object
       required:
         - id
+        - title
+        - durationMinutes
       properties:
         id:
           type: string
-      allOf:
-        - $ref: '#/components/schemas/NewMeetingType'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        durationMinutes:
+          type: integer
+          format: int32
+          minimum: 15
+          maximum: 720
+          multipleOf: 15
     MeetingTypeList:
       type: object
       required:
@@ -344,15 +394,10 @@ components:
           description: Выбранное начало встречи в формате RFC 3339 из выдачи слотов.
         name:
           type: string
-          minLength: 1
-          maxLength: 100
-          description: Пробелы по краям удаляются перед проверкой длины.
+          description: После обрезки пробелов по краям должно остаться от 1 до 100 символов.
         email:
           type: string
-          minLength: 1
-          maxLength: 254
-          format: email
-          description: Пробелы по краям удаляются перед проверкой длины.
+          description: Обязательный адрес электронной почты до 254 символов после обрезки пробелов по краям.
     NewMeetingType:
       type: object
       required:
@@ -361,13 +406,10 @@ components:
       properties:
         title:
           type: string
-          minLength: 1
-          maxLength: 100
-          description: Пробелы по краям удаляются перед проверкой длины.
+          description: После обрезки пробелов по краям должно остаться от 1 до 100 символов.
         description:
           type: string
-          maxLength: 1000
-          description: Пробелы по краям удаляются перед проверкой длины. Пустое описание опускается.
+          description: До 1000 символов после обрезки пробелов по краям. Пустое описание опускается.
         durationMinutes:
           type: integer
           format: int32

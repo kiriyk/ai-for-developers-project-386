@@ -102,6 +102,56 @@ async fn read_json(response: Response) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
+#[tokio::test]
+async fn request_parser_errors_have_plain_text_bodies() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = okoshko_backend::app(
+        &directory.path().join("test.sqlite3"),
+        TEST_PASSWORD.to_owned(),
+    )
+    .unwrap();
+    let cookie = sign_in(&app).await;
+
+    for (method, path, cookie) in [
+        ("POST", BOOKINGS, ""),
+        ("POST", SESSION, ""),
+        ("POST", TYPES, cookie.as_str()),
+        ("PUT", DURATIONS, cookie.as_str()),
+    ] {
+        let malformed = request(&app, method, path, cookie, "{").await;
+        assert_text_error(malformed, StatusCode::BAD_REQUEST).await;
+
+        let unsupported = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header(header::HOST, "localhost")
+                    .header(header::COOKIE, cookie)
+                    .header(header::CONTENT_TYPE, "text/plain")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_text_error(unsupported, StatusCode::UNSUPPORTED_MEDIA_TYPE).await;
+    }
+
+    let missing_password = request(&app, "POST", SESSION, "", "{}").await;
+    assert_text_error(missing_password, StatusCode::UNPROCESSABLE_ENTITY).await;
+}
+
+async fn assert_text_error(response: Response, status: StatusCode) {
+    assert_eq!(response.status(), status);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; charset=utf-8"
+    );
+    let body = to_bytes(response.into_body(), 1024).await.unwrap();
+    assert!(!std::str::from_utf8(&body).unwrap().is_empty());
+}
+
 async fn sign_in(app: &Router) -> String {
     let body = json!({ "password": TEST_PASSWORD }).to_string();
     let response = request(app, "POST", SESSION, "", &body).await;
@@ -775,8 +825,14 @@ async fn bookings_block_overlaps_across_types_and_allow_adjacent_meetings() {
         book(&app, &long, &day("10:00")).await.status(),
         StatusCode::CREATED
     );
-    for time in ["09:45", "10:00", "10:15", "10:30"] {
-        let response = book(&app, &short, &day(time)).await;
+    for (meeting, time) in [
+        (&long, "10:00"),
+        (&short, "09:45"),
+        (&short, "10:00"),
+        (&short, "10:15"),
+        (&short, "10:30"),
+    ] {
+        let response = book(&app, meeting, &day(time)).await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
             read_json(response).await,

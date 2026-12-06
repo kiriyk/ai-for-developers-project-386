@@ -11,12 +11,14 @@
   },
   "scripts": {
     "lint:commit": "commitlint --edit",
+    "test:browser": "playwright test",
     "generate": "tsp compile api && openapi-generator-cli validate -i api/openapi.yaml && openapi-generator-cli generate -i api/openapi.yaml -g rust-axum -o backend/generated --additional-properties=packageName=okoshko_api,disableValidator=true && openapi-generator-cli generate -i api/openapi.yaml -g typescript-fetch -o frontend/src/api/generated"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.2.4",
     "@openapitools/openapi-generator-cli": "2.44.0",
+    "@playwright/test": "1.65.2",
     "@typespec/compiler": "1.18.0",
     "@typespec/http": "1.18.0",
     "@typespec/json-schema": "1.18.0",

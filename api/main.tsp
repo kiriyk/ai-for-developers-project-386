@@ -20,9 +20,14 @@ op checkHealth(): Health;
 alias Slug = string;
 alias Unauthorized = {@statusCode _: 401};
 alias NotFound = {@statusCode _: 404};
-alias BadRequest = {@statusCode _: 400};
-alias UnsupportedMediaType = {@statusCode _: 415};
-alias InvalidLogin = {@statusCode _: 422};
+alias TextError<Status extends int32> = {
+  @statusCode status: Status;
+  @header contentType: "text/plain";
+  @body body: string;
+};
+alias BadRequest = TextError<400>;
+alias UnsupportedMediaType = TextError<415>;
+alias InvalidLogin = TextError<422>;
 alias OwnerSession = ApiKeyAuth<ApiKeyLocation.cookie, "okoshko_owner">;
 
 model OwnerProfile {
@@ -32,13 +37,10 @@ model OwnerProfile {
 }
 
 model NewMeetingType {
-  @doc("Пробелы по краям удаляются перед проверкой длины.")
-  @minLength(1)
-  @maxLength(100)
+  @doc("После обрезки пробелов по краям должно остаться от 1 до 100 символов.")
   title: string;
 
-  @doc("Пробелы по краям удаляются перед проверкой длины. Пустое описание опускается.")
-  @maxLength(1000)
+  @doc("До 1000 символов после обрезки пробелов по краям. Пустое описание опускается.")
   description?: string;
 
   @minValue(15)
@@ -47,8 +49,17 @@ model NewMeetingType {
   durationMinutes: int32;
 }
 
-model MeetingType extends NewMeetingType {
+model MeetingType {
   id: string;
+
+  @minLength(1)
+  @maxLength(100)
+  title: string;
+
+  @maxLength(1000)
+  description?: string;
+
+  durationMinutes: NewMeetingType.durationMinutes;
 }
 
 model BookingPage {
@@ -93,6 +104,7 @@ model InvalidInput {
 @tag("Booking")
 @route("/api/{slug}")
 @get
+@doc("Сегменты health и bookings зарезервированы для API.")
 op getBookingPage(@path slug: Slug): BookingPage | NotFound;
 
 model SlotDay {
@@ -116,15 +128,10 @@ model NewBooking {
   @doc("Выбранное начало встречи в формате RFC 3339 из выдачи слотов.")
   startsAt: string;
 
-  @doc("Пробелы по краям удаляются перед проверкой длины.")
-  @minLength(1)
-  @maxLength(100)
+  @doc("После обрезки пробелов по краям должно остаться от 1 до 100 символов.")
   name: string;
 
-  @doc("Пробелы по краям удаляются перед проверкой длины.")
-  @minLength(1)
-  @maxLength(254)
-  @format("email")
+  @doc("Обязательный адрес электронной почты до 254 символов после обрезки пробелов по краям.")
   email: string;
 }
 
