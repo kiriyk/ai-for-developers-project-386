@@ -23,6 +23,7 @@ run = [
   "npm run generate",
   "cargo fmt --package okoshko_backend --check",
   "cargo clippy --package okoshko_backend --all-targets -- -D warnings",
+  "cargo test --package okoshko_backend --locked",
   "npm run check --workspace frontend",
   "jactionlint .github/workflows/check.yml",
 ]
