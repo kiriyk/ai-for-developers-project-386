@@ -24,12 +24,26 @@ type Props = {
   meetingTypeId: string
   selection: CalendarSelection
   onChange: (selection: CalendarSelection) => void
+  selectedStart: string | null
+  onChooseStart: (start: string) => void
+  notice: string
 }
 
-export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
+export function BookingCalendar({
+  meetingTypeId,
+  selection,
+  onChange,
+  selectedStart,
+  onChooseStart,
+  notice,
+}: Props) {
   const [result, setResult] = useState<SlotDay[] | 'error' | null>(null)
-  const [selectedStart, setSelectedStart] = useState<string | null>(null)
   const daysRef = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (notice || selectedStart) heading.current?.focus()
+  }, [notice, selectedStart])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -48,23 +62,15 @@ export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
     return () => controller.abort()
   }, [meetingTypeId])
 
-  if (result === null)
-    return (
-      <p className="muted" role="status">
-        Загружаем свободное время…
-      </p>
-    )
-  if (result === 'error') return <p role="alert">Не удалось загрузить свободное время.</p>
-
+  const days = Array.isArray(result) ? result : []
   const { date: selectedDate, week: activeWeek } = selection
-  const selectedIndex = result.findIndex(({ date }) => date === selectedDate)
-  const selectedDay = result[selectedIndex]
+  const selectedIndex = days.findIndex(({ date }) => date === selectedDate)
+  const selectedDay = days[selectedIndex]
   const selectedWeek = Math.floor(selectedIndex / weekLength)
-  const weeks = [result.slice(0, weekLength), result.slice(weekLength)]
+  const weeks = [days.slice(0, weekLength), days.slice(weekLength)]
   const activeDays = weeks[activeWeek]
   const nextAvailable =
-    selectedDay &&
-    result.findIndex(({ starts }, index) => index > selectedIndex && starts.length > 0)
+    selectedDay && days.findIndex(({ starts }, index) => index > selectedIndex && starts.length > 0)
 
   function focusDay(index: number) {
     requestAnimationFrame(() => {
@@ -73,7 +79,6 @@ export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
   }
 
   function chooseDay(day: SlotDay, index: number) {
-    if (day.date !== selectedDate) setSelectedStart(null)
     onChange({ date: day.date, week: Math.floor(index / weekLength) })
   }
 
@@ -86,62 +91,77 @@ export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
     <div className="booking-calendar">
       <section aria-labelledby="calendar-title">
         <div className="calendar-heading">
-          <h2 id="calendar-title">Выберите дату</h2>
-          <span className="calendar-month">
-            {monthFormat.formatRange(new Date(result[0].date), new Date(result.at(-1)!.date))}
-          </span>
+          <h2 id="calendar-title" tabIndex={-1} ref={heading}>
+            Выберите дату
+          </h2>
+          {days.length > 0 && (
+            <span className="calendar-month">
+              {monthFormat.formatRange(new Date(days[0].date), new Date(days.at(-1)!.date))}
+            </span>
+          )}
         </div>
-        <nav className="calendar-week-nav" aria-label="Переключение недель">
-          <button
-            type="button"
-            aria-label="Предыдущая неделя"
-            disabled={activeWeek === 0}
-            onClick={() => changeWeek(activeWeek - 1)}
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
-          <span aria-live="polite">
-            {dateFormat.formatRange(
-              new Date(activeDays[0].date),
-              new Date(activeDays.at(-1)!.date),
-            )}
-          </span>
-          <button
-            type="button"
-            aria-label="Следующая неделя"
-            disabled={activeWeek === weeks.length - 1}
-            onClick={() => changeWeek(activeWeek + 1)}
-          >
-            <span aria-hidden="true">›</span>
-          </button>
-        </nav>
-        <div className="calendar-weeks" ref={daysRef}>
-          {weeks.map((days, week) => (
-            <div
-              className={`calendar-week${week === activeWeek ? '' : ' calendar-week-away'}`}
-              key={days[0].date}
-            >
-              {days.map((day, index) => {
-                const date = new Date(day.date)
-                const weekday = weekdayFormat.format(date)
-                const available = day.starts.length > 0
-                return (
-                  <button
-                    className={`calendar-day${available ? '' : ' calendar-day-empty'}`}
-                    type="button"
-                    key={day.date}
-                    aria-label={`${dateFormat.format(date)}, ${weekday}, ${available ? 'есть свободное время' : 'свободного времени нет'}`}
-                    aria-pressed={day.date === selectedDate}
-                    onClick={() => chooseDay(day, week * weekLength + index)}
-                  >
-                    <small>{weekday}</small>
-                    <strong>{date.getUTCDate()}</strong>
-                  </button>
-                )
-              })}
+        {notice && <p role="alert">{notice}</p>}
+        {result === null && (
+          <p className="muted" role="status">
+            Загружаем свободное время…
+          </p>
+        )}
+        {result === 'error' && <p role="alert">Не удалось загрузить свободное время.</p>}
+        {days.length > 0 && (
+          <>
+            <nav className="calendar-week-nav" aria-label="Переключение недель">
+              <button
+                type="button"
+                aria-label="Предыдущая неделя"
+                disabled={activeWeek === 0}
+                onClick={() => changeWeek(activeWeek - 1)}
+              >
+                <span aria-hidden="true">‹</span>
+              </button>
+              <span aria-live="polite">
+                {dateFormat.formatRange(
+                  new Date(activeDays[0].date),
+                  new Date(activeDays.at(-1)!.date),
+                )}
+              </span>
+              <button
+                type="button"
+                aria-label="Следующая неделя"
+                disabled={activeWeek === weeks.length - 1}
+                onClick={() => changeWeek(activeWeek + 1)}
+              >
+                <span aria-hidden="true">›</span>
+              </button>
+            </nav>
+            <div className="calendar-weeks" ref={daysRef}>
+              {weeks.map((days, week) => (
+                <div
+                  className={`calendar-week${week === activeWeek ? '' : ' calendar-week-away'}`}
+                  key={days[0].date}
+                >
+                  {days.map((day, index) => {
+                    const date = new Date(day.date)
+                    const weekday = weekdayFormat.format(date)
+                    const available = day.starts.length > 0
+                    return (
+                      <button
+                        className={`calendar-day${available ? '' : ' calendar-day-empty'}`}
+                        type="button"
+                        key={day.date}
+                        aria-label={`${dateFormat.format(date)}, ${weekday}, ${available ? 'есть свободное время' : 'свободного времени нет'}`}
+                        aria-pressed={day.date === selectedDate}
+                        onClick={() => chooseDay(day, week * weekLength + index)}
+                      >
+                        <small>{weekday}</small>
+                        <strong>{date.getUTCDate()}</strong>
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </>
+        )}
       </section>
       {selectedDay && (
         <section
@@ -160,7 +180,7 @@ export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
                   type="button"
                   className="secondary"
                   onClick={() => {
-                    chooseDay(result[nextAvailable], nextAvailable)
+                    chooseDay(days[nextAvailable], nextAvailable)
                     focusDay(nextAvailable)
                   }}
                 >
@@ -175,7 +195,7 @@ export function BookingCalendar({ meetingTypeId, selection, onChange }: Props) {
                   type="button"
                   key={start}
                   aria-pressed={selectedStart === start}
-                  onClick={() => setSelectedStart(start)}
+                  onClick={() => onChooseStart(start)}
                 >
                   {start.slice(11, 16)}
                 </button>

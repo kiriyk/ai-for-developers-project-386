@@ -468,3 +468,381 @@ async fn slots_follow_the_moscow_date_and_fit_the_whole_meeting() {
     assert_eq!(after_midnight[0]["date"], "2026-12-06");
     assert_eq!(after_midnight[13]["date"], "2026-12-19");
 }
+
+const BOOKINGS: &str = "/api/bookings";
+const UPCOMING: &str = "/api/kiriyk/manage/bookings";
+
+async fn book(app: &Router, meeting: &Value, starts_at: &str) -> Response {
+    let body = json!({
+        "meetingTypeId": meeting["id"],
+        "startsAt": starts_at,
+        "name": "  Дарья Волкова  ",
+        "email": " daria@example.com "
+    });
+    request(app, "POST", BOOKINGS, "", &body.to_string()).await
+}
+
+#[tokio::test]
+async fn guest_booking_is_visible_only_in_the_owner_cabinet() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.sqlite3");
+    let clock = || UNIX_EPOCH + Duration::from_secs(1_796_417_999);
+    let app = okoshko_backend::app_with_clock(&database, TEST_PASSWORD.to_owned(), clock).unwrap();
+    let cookie = sign_in(&app).await;
+    let meeting = create(
+        &app,
+        &cookie,
+        json!({"title":"Знакомство","durationMinutes":30}),
+    )
+    .await;
+    let slot = "2026-12-05T10:00:00+03:00";
+
+    let response = book(&app, &meeting, slot).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert!(
+        to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        request(&app, "GET", UPCOMING, "", "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let restarted =
+        okoshko_backend::app_with_clock(&database, TEST_PASSWORD.to_owned(), clock).unwrap();
+    let cookie = sign_in(&restarted).await;
+    let response = request(&restarted, "GET", UPCOMING, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bookings = read_json(response).await;
+    assert_eq!(bookings.as_array().unwrap().len(), 1);
+    assert_eq!(bookings[0]["meetingTypeTitle"], "Знакомство");
+    assert_eq!(bookings[0]["startsAt"], slot);
+    assert_eq!(bookings[0]["name"], "Дарья Волкова");
+    assert_eq!(bookings[0]["email"], "daria@example.com");
+
+    let slots = format!(
+        "/api/meeting-types/{}/slots",
+        meeting["id"].as_str().unwrap()
+    );
+    for path in [PUBLIC, &slots, TYPES] {
+        let data = read_json(request(&restarted, "GET", path, &cookie, "").await).await;
+        let serialized = data.to_string();
+        assert!(!serialized.contains("Дарья Волкова"));
+        assert!(!serialized.contains("daria@example.com"));
+    }
+}
+
+#[tokio::test]
+async fn booking_validates_contact_fields_and_moscow_slot_boundaries() {
+    let directory = tempfile::tempdir().unwrap();
+    let seconds = Arc::new(AtomicU64::new(1_796_417_999)); // 4 декабря, 23:59:59 МСК.
+    let clock = seconds.clone();
+    let app = okoshko_backend::app_with_clock(
+        &directory.path().join("test.sqlite3"),
+        TEST_PASSWORD.to_owned(),
+        move || UNIX_EPOCH + Duration::from_secs(clock.load(Ordering::Relaxed)),
+    )
+    .unwrap();
+    let cookie = sign_in(&app).await;
+    let meeting = create(
+        &app,
+        &cookie,
+        json!({"title":"Встреча","durationMinutes":45}),
+    )
+    .await;
+    let valid = json!({
+        "meetingTypeId": meeting["id"],
+        "startsAt": "2026-12-05T08:00:00+03:00",
+        "name": "Дарья",
+        "email": "daria@example.com"
+    });
+    let send = |body: Value| {
+        let app = app.clone();
+        async move { request(&app, "POST", BOOKINGS, "", &body.to_string()).await }
+    };
+
+    let response = request(&app, "POST", BOOKINGS, "", "{").await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(json!([])).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        read_json(response).await,
+        json!({"errors":[{"field":"body","code":"invalid_type"}]})
+    );
+    let response = send(json!({})).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        read_json(response).await,
+        json!({"errors":[
+            {"field":"meetingTypeId","code":"required"},
+            {"field":"startsAt","code":"required"},
+            {"field":"name","code":"required"},
+            {"field":"email","code":"required"}
+        ]})
+    );
+
+    for (field, value, code) in [
+        ("meetingTypeId", json!(1), "invalid_type"),
+        ("name", json!(null), "invalid_type"),
+        ("name", json!("  "), "required"),
+        ("name", json!("Я".repeat(101)), "too_long"),
+        ("email", json!("  "), "required"),
+        ("email", json!("x".repeat(255)), "too_long"),
+        ("email", json!("daria @example.com"), "invalid_format"),
+        ("email", json!("daria@example..com"), "invalid_format"),
+        ("startsAt", json!("2026-12-05T10:00:00"), "invalid_format"),
+        (
+            "startsAt",
+            json!("2026-12-04T10:00:00+03:00"),
+            "out_of_range",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-19T10:00:00+03:00"),
+            "out_of_range",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T07:45:00+03:00"),
+            "out_of_range",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T19:30:00+03:00"),
+            "out_of_range",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T09:10:00+03:00"),
+            "invalid_step",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T09:15:01+03:00"),
+            "invalid_step",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T09:15:00.1+03:00"),
+            "invalid_step",
+        ),
+        (
+            "startsAt",
+            json!("2026-12-05T09:14:60+03:00"),
+            "invalid_step",
+        ),
+    ] {
+        let mut body = valid.clone();
+        body[field] = value.clone();
+        let response = send(body).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{field}/{code} for {value}"
+        );
+        assert_eq!(
+            read_json(response).await,
+            json!({"errors":[{"field":field,"code":code}]})
+        );
+    }
+
+    let mut unknown = valid.clone();
+    unknown["meetingTypeId"] = json!("unknown");
+    assert_eq!(send(unknown).await.status(), StatusCode::NOT_FOUND);
+
+    let mut last = valid.clone();
+    last["startsAt"] = json!("2026-12-18T19:15:00+03:00");
+    last["name"] = json!(format!("  {}  ", "Я".repeat(100)));
+    last["email"] = json!(format!(
+        " {}@{}.{}.{}.example ",
+        "a".repeat(64),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(53)
+    ));
+    assert_eq!(send(last).await.status(), StatusCode::CREATED);
+
+    seconds.fetch_add(1, Ordering::Relaxed);
+    let response = send(valid).await;
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        read_json(response).await,
+        json!({"errors":[{"field":"startsAt","code":"out_of_range"}]})
+    );
+}
+
+async fn starts_for(app: &Router, meeting: &Value) -> Vec<String> {
+    let path = format!(
+        "/api/meeting-types/{}/slots",
+        meeting["id"].as_str().unwrap()
+    );
+    let response = request(app, "GET", &path, "", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let days = read_json(response).await;
+    serde_json::from_value(days[0]["starts"].clone()).unwrap()
+}
+
+#[tokio::test]
+async fn bookings_block_overlaps_across_types_and_allow_adjacent_meetings() {
+    let directory = tempfile::tempdir().unwrap();
+    let seconds = Arc::new(AtomicU64::new(1_796_417_999));
+    let clock = seconds.clone();
+    let app = okoshko_backend::app_with_clock(
+        &directory.path().join("test.sqlite3"),
+        TEST_PASSWORD.to_owned(),
+        move || UNIX_EPOCH + Duration::from_secs(clock.load(Ordering::Relaxed)),
+    )
+    .unwrap();
+    let cookie = sign_in(&app).await;
+    let long = create(
+        &app,
+        &cookie,
+        json!({"title":"Длинная","durationMinutes":45}),
+    )
+    .await;
+    let short = create(
+        &app,
+        &cookie,
+        json!({"title":"Короткая","durationMinutes":30}),
+    )
+    .await;
+    let day = |time| format!("2026-12-05T{time}:00+03:00");
+
+    assert_eq!(
+        book(&app, &long, &day("10:00")).await.status(),
+        StatusCode::CREATED
+    );
+    for time in ["09:45", "10:00", "10:15", "10:30"] {
+        let response = book(&app, &short, &day(time)).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            read_json(response).await,
+            json!({"errors":[{"field":"startsAt","code":"slot_taken"}]})
+        );
+    }
+
+    let short_starts = starts_for(&app, &short).await;
+    assert!(short_starts.contains(&day("09:30")));
+    assert!(!short_starts.contains(&day("09:45")));
+    assert!(short_starts.contains(&day("10:45")));
+    let long_starts = starts_for(&app, &long).await;
+    assert!(long_starts.contains(&day("09:15")));
+    assert!(!long_starts.contains(&day("09:30")));
+    assert!(long_starts.contains(&day("10:45")));
+
+    for time in ["10:45", "09:30"] {
+        assert_eq!(
+            book(&app, &short, &day(time)).await.status(),
+            StatusCode::CREATED
+        );
+    }
+
+    let response = request(&app, "GET", UPCOMING, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bookings = read_json(response).await;
+    let starts: Vec<_> = bookings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|booking| booking["startsAt"].as_str().unwrap())
+        .collect();
+    assert_eq!(starts, [day("09:30"), day("10:00"), day("10:45")]);
+
+    let current_start = chrono::DateTime::parse_from_rfc3339(&day("10:00")).unwrap();
+    seconds.store(current_start.timestamp() as u64, Ordering::Relaxed);
+    let response = request(&app, "GET", UPCOMING, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bookings = read_json(response).await;
+    let upcoming: Vec<_> = bookings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|booking| (&booking["startsAt"], &booking["meetingTypeTitle"]))
+        .collect();
+    assert_eq!(
+        upcoming,
+        [
+            (&json!(day("10:00")), &json!("Длинная")),
+            (&json!(day("10:45")), &json!("Короткая")),
+        ]
+    );
+    seconds.fetch_add(1, Ordering::Relaxed);
+    let response = request(&app, "GET", UPCOMING, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bookings = read_json(response).await;
+    assert_eq!(bookings.as_array().unwrap().len(), 1);
+    assert_eq!(bookings[0]["startsAt"], day("10:45"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_cross_type_requests_can_reserve_only_one_overlapping_slot() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = okoshko_backend::app_with_clock(
+        &directory.path().join("test.sqlite3"),
+        TEST_PASSWORD.to_owned(),
+        || UNIX_EPOCH + Duration::from_secs(1_796_417_999),
+    )
+    .unwrap();
+    let cookie = sign_in(&app).await;
+    let long = create(
+        &app,
+        &cookie,
+        json!({"title":"Длинная","durationMinutes":45}),
+    )
+    .await;
+    let short = create(
+        &app,
+        &cookie,
+        json!({"title":"Короткая","durationMinutes":30}),
+    )
+    .await;
+    let long_start = "2026-12-05T10:00:00+03:00";
+    let short_start = "2026-12-05T10:15:00+03:00";
+    assert!(
+        starts_for(&app, &long)
+            .await
+            .iter()
+            .any(|slot| slot == long_start)
+    );
+    assert!(
+        starts_for(&app, &short)
+            .await
+            .iter()
+            .any(|slot| slot == short_start)
+    );
+
+    let (first, second) = tokio::join!(
+        book(&app, &long, long_start),
+        book(&app, &short, short_start)
+    );
+    let (winner, conflict) = if first.status() == StatusCode::CREATED {
+        (long_start, second)
+    } else {
+        assert_eq!(second.status(), StatusCode::CREATED);
+        (short_start, first)
+    };
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        read_json(conflict).await,
+        json!({"errors":[{"field":"startsAt","code":"slot_taken"}]})
+    );
+    let response = request(&app, "GET", UPCOMING, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bookings = read_json(response).await;
+    assert_eq!(bookings.as_array().unwrap().len(), 1);
+    assert_eq!(bookings[0]["startsAt"], winner);
+    for meeting in [&long, &short] {
+        let starts = starts_for(&app, meeting).await;
+        for removed in [long_start, short_start, "2026-12-05T10:30:00+03:00"] {
+            assert!(starts.iter().all(|slot| slot != removed));
+        }
+        assert!(
+            starts
+                .iter()
+                .any(|slot| slot == "2026-12-05T10:45:00+03:00")
+        );
+    }
+}

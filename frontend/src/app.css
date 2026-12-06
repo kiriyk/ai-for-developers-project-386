@@ -304,8 +304,67 @@
   font-size: clamp(2.6rem, 5vw, 4.5rem);
 }
 
-.manage-actions {
+.manage-actions,
+.manage-sections {
   margin-top: 24px;
+}
+
+.manage-sections {
+  display: grid;
+  gap: 8px;
+}
+
+.manage-sections button {
+  padding-inline: 12px;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  font-size: 14px;
+}
+
+.manage-sections button:hover,
+.manage-sections button[aria-pressed='true'] {
+  border-color: var(--action);
+}
+
+.manage-sections button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--action);
+  color: var(--action);
+}
+
+.upcoming-bookings {
+  margin-top: 16px;
+}
+
+.upcoming-bookings li {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 12px;
+  padding-block: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.upcoming-bookings time {
+  color: var(--action);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.upcoming-bookings time small {
+  display: block;
+  color: var(--muted-ink);
+}
+
+.upcoming-bookings h3,
+.upcoming-bookings p,
+.booking-form .muted,
+.booking-confirmation .muted {
+  overflow-wrap: anywhere;
+}
+
+.upcoming-bookings p {
+  margin-top: 3px;
 }
 
 .manage-work > p,
@@ -335,25 +394,25 @@
   margin-top: 4px;
 }
 
-.manage-form {
+.meeting-form {
   display: grid;
   gap: 14px;
 }
 
-.manage-form > button {
+.meeting-form > button {
   justify-self: start;
 }
 
-.manage-form label {
+.meeting-form label {
   display: grid;
   gap: 5px;
   font-size: 14px;
   font-weight: 650;
 }
 
-.manage-form input,
-.manage-form select,
-.manage-form textarea {
+.meeting-form input,
+.meeting-form select,
+.meeting-form textarea {
   width: 100%;
   min-height: 45px;
   padding: 8px 10px;
@@ -363,8 +422,43 @@
   font-weight: 400;
 }
 
-.manage-form [aria-invalid='true'] {
+.meeting-form [aria-invalid='true'] {
   border-color: var(--error);
+}
+
+.booking-form,
+.booking-confirmation {
+  margin-top: 14px;
+}
+
+.booking-form > button {
+  min-height: 60px;
+}
+
+.booking-form .secondary {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.booking-form .secondary:hover {
+  border-color: var(--action);
+}
+
+.booking-form .muted,
+.upcoming-bookings .muted {
+  font-size: 13px;
+}
+
+.booking-field {
+  display: grid;
+  gap: 5px;
+}
+
+.booking-confirmation {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
 .duration-setting {
@@ -546,6 +640,10 @@
   .manage-intro {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .upcoming-bookings li {
+    grid-template-columns: 68px minmax(0, 1fr);
   }
 
   .manage-intro h1 {

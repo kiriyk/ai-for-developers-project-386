@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
-use okoshko_api::models::{AvailableDurations, FieldError, NewMeetingType, ValidationFailure};
+use okoshko_api::models::{AvailableDurations, NewMeetingType, ValidationFailure};
 use serde_json::Value;
+
+use crate::validation::{error, failure, required_text, text};
 
 pub fn normalize(
     body: Value,
@@ -10,7 +12,7 @@ pub fn normalize(
     let body = body
         .as_object()
         .ok_or_else(|| failure("body", "invalid_type"))?;
-    let title = text(body.get("title"), 100).and_then(|value| value.ok_or("required"));
+    let title = required_text(body.get("title"), 100);
     let description = text(body.get("description"), 1000);
     let minutes = duration(body.get("durationMinutes")).and_then(|minutes| {
         available_durations
@@ -70,23 +72,6 @@ pub fn normalize_available_durations(body: Value) -> Result<AvailableDurations, 
     } else {
         Err(ValidationFailure::new(errors))
     }
-}
-
-pub fn failure(field: &str, code: &str) -> ValidationFailure {
-    ValidationFailure::new(vec![error(field, code)])
-}
-
-fn error(field: &str, code: &str) -> FieldError {
-    FieldError::new(field.to_owned(), code.to_owned())
-}
-
-fn text(value: Option<&Value>, limit: usize) -> Result<Option<String>, &'static str> {
-    let Some(value) = value else { return Ok(None) };
-    let trimmed = value.as_str().ok_or("invalid_type")?.trim();
-    if trimmed.chars().take(limit + 1).count() > limit {
-        return Err("too_long");
-    }
-    Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
 }
 
 fn duration(value: Option<&Value>) -> Result<u32, &'static str> {

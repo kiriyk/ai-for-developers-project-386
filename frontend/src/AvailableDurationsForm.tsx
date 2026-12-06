@@ -83,7 +83,7 @@ export function AvailableDurationsForm({
       : (errors.availableDurations || errors.body) && 'Проверьте список длительностей.'
 
   return (
-    <form className="manage-form" noValidate onSubmit={submit}>
+    <form className="meeting-form" noValidate onSubmit={submit}>
       <h2>Доступные длительности</h2>
       <p className="muted" id="duration-settings-hint">
         От 15 до 720 минут с шагом 15. Список применяется к новым типам встреч.

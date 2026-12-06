@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { hasStatus, manage } from './api/client'
 import type { MeetingTypeList, OwnerProfile } from './api/generated'
 import { Profile, Wordmark } from './Brand'
 import { MeetingTypeForm } from './MeetingTypeForm'
 import { AvailableDurationsForm } from './AvailableDurationsForm'
+import { UpcomingBookings } from './UpcomingBookings'
 
 type Cabinet =
   | { kind: 'loading' }
@@ -14,6 +15,7 @@ type Cabinet =
 
 export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile }) {
   const [cabinet, setCabinet] = useState<Cabinet>({ kind: 'loading' })
+  const [section, setSection] = useState<'bookings' | 'types'>('bookings')
   const [editor, setEditor] = useState<'type' | 'durations' | null>(null)
   const [opening, setOpening] = useState(false)
   const [openError, setOpenError] = useState(false)
@@ -36,9 +38,15 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
     return () => controller.abort()
   }, [slug])
 
-  function showLogin() {
+  const showLogin = useCallback(() => {
     setEditor(null)
     setCabinet({ kind: 'login' })
+  }, [])
+
+  function showSection(next: 'bookings' | 'types') {
+    setEditor(null)
+    setOpenError(false)
+    setSection(next)
   }
 
   async function openEditor(next: 'type' | 'durations') {
@@ -67,6 +75,28 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
           <Profile owner={owner} />
           <h1>Кабинет владельца</h1>
           {cabinet.kind === 'ready' && editor === null && (
+            <div className="manage-sections" role="group" aria-label="Раздел кабинета">
+              <button
+                type="button"
+                className="secondary"
+                aria-pressed={section === 'bookings'}
+                disabled={opening}
+                onClick={() => showSection('bookings')}
+              >
+                Предстоящие встречи
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                aria-pressed={section === 'types'}
+                disabled={opening}
+                onClick={() => showSection('types')}
+              >
+                Типы встреч
+              </button>
+            </div>
+          )}
+          {cabinet.kind === 'ready' && editor === null && (
             <div className="form-actions manage-actions">
               <button
                 type="button"
@@ -88,6 +118,11 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
           )}
         </section>
         <section className="manage-work">
+          {openError && (
+            <p className="field-error" role="alert">
+              Не удалось загрузить доступные длительности.
+            </p>
+          )}
           {cabinet.kind === 'loading' && <p role="status">Загружаем кабинет…</p>}
           {cabinet.kind === 'error' && <p role="alert">Не удалось загрузить кабинет.</p>}
           {cabinet.kind === 'login' && (
@@ -108,7 +143,7 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
                       meetingTypes: [...cabinet.data.meetingTypes, type],
                     },
                   })
-                  setEditor(null)
+                  showSection('types')
                 }}
               />
             ) : editor === 'durations' ? (
@@ -122,14 +157,11 @@ export function ManagePage({ slug, owner }: { slug: string; owner: OwnerProfile 
                   setEditor(null)
                 }}
               />
+            ) : section === 'bookings' ? (
+              <UpcomingBookings slug={slug} onUnauthorized={showLogin} />
             ) : (
               <>
                 <h2>Типы встреч</h2>
-                {openError && (
-                  <p className="field-error" role="alert">
-                    Не удалось загрузить доступные длительности.
-                  </p>
-                )}
                 {cabinet.data.meetingTypes.length === 0 ? (
                   <p className="muted">У вас пока нет типов встреч.</p>
                 ) : (
@@ -175,7 +207,7 @@ function LoginForm({ slug, onLogin }: { slug: string; onLogin: (data: MeetingTyp
   }
 
   return (
-    <form className="manage-form" onSubmit={submit}>
+    <form className="meeting-form" onSubmit={submit}>
       <h2>Вход в кабинет</h2>
       <label>
         Пароль

@@ -109,6 +109,47 @@ model SlotDay {
 @doc("14 календарных дней по возрастанию, начиная с завтра по Europe/Moscow.")
 op getSlots(@path meetingTypeId: string): SlotDay[] | NotFound;
 
+model NewBooking {
+  @minLength(1)
+  meetingTypeId: string;
+
+  @doc("Выбранное начало встречи в формате RFC 3339 из выдачи слотов.")
+  startsAt: string;
+
+  @doc("Пробелы по краям удаляются перед проверкой длины.")
+  @minLength(1)
+  @maxLength(100)
+  name: string;
+
+  @doc("Пробелы по краям удаляются перед проверкой длины.")
+  @minLength(1)
+  @maxLength(254)
+  @format("email")
+  email: string;
+}
+
+model SlotTaken {
+  @statusCode _: 409;
+  @body body: ValidationFailure;
+}
+
+@tag("Booking")
+@route("/api/bookings")
+@post
+op createBooking(@body booking: NewBooking):
+  {@statusCode _: 201} | BadRequest | NotFound | SlotTaken | UnsupportedMediaType | InvalidInput;
+
+model UpcomingBooking {
+  id: string;
+  meetingTypeTitle: string;
+
+  @doc("Начало встречи в формате RFC 3339 со смещением Москвы.")
+  startsAt: string;
+
+  name: string;
+  email: string;
+}
+
 @tag("Manage")
 @useAuth(OwnerSession)
 @route("/api/{slug}/manage")
@@ -129,6 +170,11 @@ namespace Manage {
   op createMeetingType(@path slug: Slug, @body meetingType: NewMeetingType):
     {@statusCode _: 201; @body body: MeetingType}
     | BadRequest | Unauthorized | NotFound | UnsupportedMediaType | InvalidInput;
+
+  @route("/bookings")
+  @get
+  @doc("Предстоящие встречи всех типов, отсортированные по началу.")
+  op listBookings(@path slug: Slug): UpcomingBooking[] | Unauthorized | NotFound;
 
   @route("/available-durations")
   @put

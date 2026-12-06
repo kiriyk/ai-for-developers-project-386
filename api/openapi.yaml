@@ -7,6 +7,39 @@ tags:
   - name: Booking
   - name: Manage
 paths:
+  /api/bookings:
+    post:
+      operationId: createBooking
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+        '404':
+          description: The server cannot find the requested resource.
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+        '415':
+          description: Client error
+        '422':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationFailure'
+      tags:
+        - Booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBooking'
   /api/health:
     get:
       operationId: checkHealth
@@ -97,6 +130,33 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AvailableDurations'
+      security:
+        - ApiKeyAuth: []
+  /api/{slug}/manage/bookings:
+    get:
+      operationId: Manage_listBookings
+      description: Предстоящие встречи всех типов, отсортированные по началу.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UpcomingBooking'
+        '401':
+          description: Access is unauthorized.
+        '404':
+          description: The server cannot find the requested resource.
+      tags:
+        - Manage
       security:
         - ApiKeyAuth: []
   /api/{slug}/manage/meeting-types:
@@ -268,6 +328,31 @@ components:
             $ref: '#/components/schemas/MeetingType'
       allOf:
         - $ref: '#/components/schemas/AvailableDurations'
+    NewBooking:
+      type: object
+      required:
+        - meetingTypeId
+        - startsAt
+        - name
+        - email
+      properties:
+        meetingTypeId:
+          type: string
+          minLength: 1
+        startsAt:
+          type: string
+          description: Выбранное начало встречи в формате RFC 3339 из выдачи слотов.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Пробелы по краям удаляются перед проверкой длины.
+        email:
+          type: string
+          minLength: 1
+          maxLength: 254
+          format: email
+          description: Пробелы по краям удаляются перед проверкой длины.
     NewMeetingType:
       type: object
       required:
@@ -323,6 +408,26 @@ components:
           items:
             type: string
           description: Свободные старты по возрастанию в RFC 3339 со смещением Москвы. В день без слотов массив пуст.
+    UpcomingBooking:
+      type: object
+      required:
+        - id
+        - meetingTypeTitle
+        - startsAt
+        - name
+        - email
+      properties:
+        id:
+          type: string
+        meetingTypeTitle:
+          type: string
+        startsAt:
+          type: string
+          description: Начало встречи в формате RFC 3339 со смещением Москвы.
+        name:
+          type: string
+        email:
+          type: string
     ValidationFailure:
       type: object
       required:
