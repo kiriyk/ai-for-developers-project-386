@@ -28,7 +28,7 @@ run = [
   "npm exec -- oxfmt --config frontend/.oxfmtrc.json --check playwright.config.ts tests/browser",
   "npm run build --workspace frontend",
   "npm run test:browser",
-  "jactionlint .github/workflows/check.yml .github/workflows/release-please.yml",
+  "jactionlint .github/workflows/check.yml .github/workflows/release-please.yml .github/workflows/deploy-demo.yml",
 ]
 
 [tasks.build]

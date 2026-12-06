@@ -1,0 +1,107 @@
+name: Deploy Demo
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, for example v1.0.0
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: okoshko-demo
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: automation
+          persist-credentials: false
+      - name: Verify the release and its Checks run
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ inputs.sha }}
+        run: |
+          if [[ $GITHUB_REF != refs/heads/main ]]; then
+            echo 'Run the demo deployment from main' >&2
+            exit 1
+          fi
+          bash automation/deploy/resolve-release.sh "$TAG" "$RELEASE_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - name: Build and publish the release image
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --driver docker-container --name okoshko --use
+          docker buildx build --platform linux/amd64 --push \
+            --tag "ghcr.io/kiriyk/okoshko:$TAG" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$RELEASE_SHA" \
+            --label "org.opencontainers.image.version=$TAG" \
+            --metadata-file "$RUNNER_TEMP/okoshko-image.json" source
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' \
+            "$RUNNER_TEMP/okoshko-image.json")
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: demo
+      url: https://okoshko-hexlet.duckdns.org/kiriyk
+    steps:
+      - name: Deploy and check the HTTPS endpoint
+        env:
+          TAG: ${{ inputs.tag }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          DEMO_SSH_HOST: ${{ vars.DEMO_SSH_HOST }}
+          DEMO_SSH_KNOWN_HOSTS: ${{ vars.DEMO_SSH_KNOWN_HOSTS }}
+          DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "${DEMO_SSH_KEY:?Set DEMO_SSH_KEY}" > "$ssh_dir/key"
+          printf '%s\n' "${DEMO_SSH_KNOWN_HOSTS:?Set DEMO_SSH_KNOWN_HOSTS}" > "$ssh_dir/known_hosts"
+          ssh -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=10 \
+            -- "kadr@${DEMO_SSH_HOST:?Set DEMO_SSH_HOST}" "deploy $TAG $DIGEST"
+          curl --silent --show-error --fail --max-time 10 --retry 5 --retry-connrefused \
+            https://okoshko-hexlet.duckdns.org/api/health | jq -e '.status == "ok"'
