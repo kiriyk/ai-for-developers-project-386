@@ -29,6 +29,7 @@ export function GuestPage({ page }: { page: BookingPage }) {
       setCalendar({ date: null, week: 0 })
       setNotice('Этот день больше недоступен. Выберите другое время.')
     } else {
+      setCalendar((current) => ({ ...current, week: null }))
       setNotice('Это время уже занято. Выберите другое')
     }
     setStep('calendar')
