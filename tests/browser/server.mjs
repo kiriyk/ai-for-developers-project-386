@@ -9,7 +9,7 @@ const server = spawn('cargo', ['run', '--locked', '--package', 'okoshko_backend'
     ...process.env,
     OKOSHKO_DATABASE_PATH: join(directory, 'okoshko.sqlite3'),
     OKOSHKO_FRONTEND_DIR: 'frontend/dist',
-    OKOSHKO_LISTEN_ADDR: '127.0.0.1:0',
+    PORT: '0',
   },
   stdio: 'inherit',
 })

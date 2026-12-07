@@ -196,6 +196,36 @@ async fn management_requires_owner_sign_in() {
 }
 
 #[tokio::test]
+async fn management_allows_reads_and_writes_without_a_configured_password() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.sqlite3");
+    let app = okoshko_backend::app(&database, None).unwrap();
+
+    let response = request(&app, "GET", TYPES, "", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = request(&app, "GET", UPCOMING, "", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let meeting = create(&app, "", json!({"title":"Знакомство","durationMinutes":30})).await;
+    assert_eq!(meeting["title"], "Знакомство");
+
+    let response = request(&app, "POST", SESSION, "", r#"{"password":""}"#).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+}
+
+#[test]
+fn management_rejects_an_explicitly_empty_password() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("test.sqlite3");
+    let error = okoshko_backend::app(&database, String::new()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "OKOSHKO_OWNER_PASSWORD must not be empty"
+    );
+}
+
+#[tokio::test]
 async fn meeting_types_survive_restart_and_allow_duplicate_titles() {
     let directory = tempfile::tempdir().unwrap();
     let database = directory.path().join("test.sqlite3");

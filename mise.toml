@@ -40,7 +40,7 @@ description = "Запустить Axum и Vite в фоне"
 run = "mise daemons start"
 
 [tasks."dev:backend"]
-description = "Запустить Axum на 127.0.0.1:3000"
+description = "Запустить Axum на порту 3000 по умолчанию"
 run = "cargo run --package okoshko_backend --locked"
 
 [tasks."dev:frontend"]

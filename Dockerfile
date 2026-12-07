@@ -25,8 +25,7 @@ COPY --from=backend /src/target/release/okoshko_backend /usr/local/bin/okoshko
 COPY --from=frontend /src/frontend/dist /app/frontend
 RUN install -d -o 10001 -g 10001 /data
 USER 10001:10001
-ENV OKOSHKO_LISTEN_ADDR=0.0.0.0:3000 \
-    OKOSHKO_FRONTEND_DIR=/app/frontend \
+ENV OKOSHKO_FRONTEND_DIR=/app/frontend \
     OKOSHKO_DATABASE_PATH=/data/okoshko.sqlite3
 EXPOSE 3000
 ENTRYPOINT ["/usr/local/bin/okoshko"]

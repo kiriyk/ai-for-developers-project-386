@@ -48,16 +48,19 @@ const SESSION_COOKIE: &str = "okoshko_owner";
 const MEETING_TYPES_ROUTE: &str = "/api/{slug}/manage/meeting-types";
 const AVAILABLE_DURATIONS_ROUTE: &str = "/api/{slug}/manage/available-durations";
 
-struct OwnerAuth {
-    password: String,
-    token: String,
+enum OwnerAuth {
+    Open,
+    Password { password: String, token: String },
 }
 
 impl OwnerAuth {
-    fn has_session(&self, cookies: &CookieJar, key: &str) -> bool {
-        cookies.get(key).is_some_and(|cookie| {
-            bool::from(cookie.value().as_bytes().ct_eq(self.token.as_bytes()))
-        })
+    fn allows_access(&self, cookies: &CookieJar, key: &str) -> bool {
+        match self {
+            Self::Open => true,
+            Self::Password { token, .. } => cookies.get(key).is_some_and(|cookie| {
+                bool::from(cookie.value().as_bytes().ct_eq(token.as_bytes()))
+            }),
+        }
     }
 }
 
@@ -217,7 +220,7 @@ impl CookieAuthentication for Api {
     type Claims = ();
 
     async fn extract_claims_from_cookie(&self, cookies: &CookieJar, key: &str) -> Option<()> {
-        self.auth.has_session(cookies, key).then_some(())
+        self.auth.allows_access(cookies, key).then_some(())
     }
 }
 
@@ -243,16 +246,14 @@ impl Manage<AppError> for Api {
         {
             return Ok(Status404_TheServerCannotFindTheRequestedResource);
         }
-        if !bool::from(
-            self.auth
-                .password
-                .as_bytes()
-                .ct_eq(credentials.password.as_bytes()),
-        ) {
+        let OwnerAuth::Password { password, token } = self.auth.as_ref() else {
+            return Ok(Status401_AccessIsUnauthorized);
+        };
+        if !bool::from(password.as_bytes().ct_eq(credentials.password.as_bytes())) {
             return Ok(Status401_AccessIsUnauthorized);
         }
 
-        let cookie = Cookie::build((SESSION_COOKIE, self.auth.token.as_str()))
+        let cookie = Cookie::build((SESSION_COOKIE, token.as_str()))
             .path(format!("/api/{}/manage", params.slug))
             .http_only(true)
             .secure(true)
@@ -384,7 +385,7 @@ async fn normalize_request(
     }
 
     // The generated handler checks authentication after its body extractor.
-    if !creating_booking && !api.auth.has_session(&cookies, SESSION_COOKIE) {
+    if !creating_booking && !api.auth.allows_access(&cookies, SESSION_COOKIE) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
 
@@ -430,7 +431,7 @@ async fn no_cache(mut response: Response) -> Response {
     response
 }
 
-pub fn app(database_path: &Path, password: String) -> Result<Router, AppError> {
+pub fn app(database_path: &Path, password: impl Into<Option<String>>) -> Result<Router, AppError> {
     app_with_clock(database_path, password, SystemTime::now)
 }
 
@@ -459,19 +460,22 @@ pub fn with_frontend(app: Router, directory: &Path) -> Result<Router, AppError> 
 
 pub fn app_with_clock(
     database_path: &Path,
-    password: String,
+    password: impl Into<Option<String>>,
     clock: impl Fn() -> SystemTime + Send + Sync + 'static,
 ) -> Result<Router, AppError> {
-    if password.is_empty() {
-        return Err("OKOSHKO_OWNER_PASSWORD must not be empty".into());
-    }
-    let auth = Arc::new(OwnerAuth {
-        password,
-        token: Uuid::new_v4().to_string(),
-    });
+    let auth = match password.into() {
+        Some(password) if password.is_empty() => {
+            return Err("OKOSHKO_OWNER_PASSWORD must not be empty".into());
+        }
+        Some(password) => OwnerAuth::Password {
+            password,
+            token: Uuid::new_v4().to_string(),
+        },
+        None => OwnerAuth::Open,
+    };
     let api = Api {
         store: Store::open(database_path)?,
-        auth,
+        auth: Arc::new(auth),
         clock: Arc::new(clock),
     };
     Ok(server::new(api.clone())
