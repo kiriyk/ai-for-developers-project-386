@@ -9,6 +9,9 @@ on:
       sha:
         type: string
         required: true
+    secrets:
+      DEMO_SSH_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:

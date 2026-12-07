@@ -35,6 +35,8 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/deploy-demo.yml
+    secrets:
+      DEMO_SSH_KEY: ${{ secrets.DEMO_SSH_KEY }}
     with:
       tag: ${{ needs.release-please.outputs.tag }}
       sha: ${{ needs.release-please.outputs.sha }}
