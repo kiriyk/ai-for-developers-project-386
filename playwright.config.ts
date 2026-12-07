@@ -7,7 +7,7 @@ export default defineConfig({
   webServer: {
     command: 'node tests/browser/server.mjs',
     env: { OKOSHKO_OWNER_PASSWORD: ownerPassword },
-    wait: { stdout: /http:\/\/127\.0\.0\.1:(?<okoshko_test_port>\d+)/ },
+    wait: { stdout: /http:\/\/0\.0\.0\.0:(?<okoshko_test_port>\d+)/ },
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
   },
 })
