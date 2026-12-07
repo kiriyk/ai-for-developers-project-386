@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/kiriyk/ai-for-developers-project-386/compare/v1.0.0...v1.1.0) (2026-12-07)
+
+
+### Features
+
+* support PORT and optional owner password ([668c8df](https://github.com/kiriyk/ai-for-developers-project-386/commit/668c8df1c98af5370db2a86dc5fc3c73a0b9a60b))
+* support PORT and optional owner password ([1602764](https://github.com/kiriyk/ai-for-developers-project-386/commit/1602764c613c4e81ffda657dcc846bda24fed890))
+
 ## 1.0.0 (2026-12-06)
 
 
